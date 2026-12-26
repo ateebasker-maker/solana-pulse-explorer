@@ -1,0 +1,714 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>SOL Pulse Explorer — Solana Address & Transaction Inspector</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <script src="https://cdn.sheetjs.com/xlsx-latest/package/dist/xlsx.full.min.js"></script>
+  <style>
+    body { background-color: #090b10; color: #e2e8f0; font-family: 'Inter', system-ui, sans-serif; }
+    .card { background: #10141f; border: 1px solid #1e2536; }
+    .mono { font-family: 'JetBrains Mono', ui-monospace, SFMono-Regular, monospace; }
+    .sol-gradient { background: linear-gradient(135deg, #9945FF 0%, #14F195 100%); }
+  </style>
+</head>
+<body class="min-h-screen flex flex-col">
+
+  <!-- Navbar -->
+  <header class="border-b border-gray-800/90 bg-[#0c101a] sticky top-0 z-10">
+    <div class="max-w-5xl mx-auto px-4 py-4 flex flex-wrap items-center justify-between gap-3">
+      <div class="flex items-center gap-2.5">
+        <div class="w-9 h-9 rounded-lg sol-gradient flex items-center justify-center text-gray-950 font-extrabold text-base">◎</div>
+        <div>
+          <h1 class="text-lg font-bold text-white tracking-tight">SOL Pulse Explorer</h1>
+          <p class="text-xs text-gray-400">Solana Mainnet Address & Signature Inspector</p>
+        </div>
+      </div>
+      <div class="flex items-center gap-3">
+        <span id="utcClock" class="hidden sm:inline-block mono text-xs text-gray-400"></span>
+        <span id="networkBadge" class="text-xs px-2.5 py-1 rounded-full bg-emerald-500/10 text-emerald-400 border border-emerald-500/20">● Mainnet Ready</span>
+      </div>
+    </div>
+  </header>
+
+  <!-- Main Content -->
+  <main class="flex-1 max-w-5xl w-full mx-auto px-4 py-8">
+
+    <!-- Search Bar + Optional Custom RPC -->
+    <div class="card rounded-2xl p-5 sm:p-6 shadow-xl mb-8">
+      <div class="flex flex-wrap items-center justify-between gap-2 mb-2">
+        <label class="text-sm font-medium text-gray-300">
+          Search by Solana Address (Base58) or Transaction Signature
+        </label>
+        <button onclick="toggleRpcInput()" class="text-xs text-purple-400 hover:text-purple-300 underline cursor-pointer">
+          ⚙ Custom RPC Endpoint
+        </button>
+      </div>
+
+      <!-- Optional Custom RPC Box -->
+      <div id="customRpcBox" class="hidden mb-3 p-3 rounded-xl bg-[#090b10] border border-gray-800">
+        <label class="block text-xs text-gray-400 mb-1">Optional Private RPC URL (Helius, QuickNode, Alchemy, Chainstack) — bypasses public rate limits:</label>
+        <div class="flex gap-2">
+          <input id="customRpcInput" type="text" placeholder="https://mainnet.helius-rpc.com/?api-key=..." class="flex-1 bg-[#10141f] border border-gray-700 rounded-lg px-3 py-1.5 text-xs mono text-white focus:border-purple-500 focus:outline-none" />
+          <button onclick="saveCustomRpc()" class="px-3 py-1.5 rounded-lg bg-purple-600 hover:bg-purple-500 text-white text-xs font-semibold cursor-pointer">Apply</button>
+        </div>
+      </div>
+
+      <div class="flex flex-col sm:flex-row gap-3">
+        <input
+          id="searchInput"
+          type="text"
+          placeholder="e.g. 9WzDXwBbmkg8ZTbNMqUxvQRAyrZzDsGYdLVL9zYtAWWM or 88-char Signature..."
+          class="flex-1 bg-[#090b10] border border-gray-700 focus:border-[#14F195] focus:outline-none rounded-xl px-4 py-3 text-sm mono text-white placeholder-gray-500"
+          onkeydown="if(event.key==='Enter') handleSearch()"
+        />
+        <button
+          onclick="handleSearch()"
+          class="sol-gradient hover:opacity-90 text-gray-950 font-bold px-6 py-3 rounded-xl transition cursor-pointer shrink-0"
+        >
+          Search
+        </button>
+      </div>
+
+      <!-- Quick Sample Buttons -->
+      <div class="mt-3 flex flex-wrap items-center gap-2 text-xs text-gray-400">
+        <span>Try sample:</span>
+        <button onclick="quickFill('9WzDXwBbmkg8ZTbNMqUxvQRAyrZzDsGYdLVL9zYtAWWM')" class="px-2.5 py-1 rounded-md bg-gray-800 hover:bg-gray-700 text-[#14F195] mono transition cursor-pointer">
+          Binance Hot Wallet
+        </button>
+        <button onclick="quickFill('Vote111111111111111111111111111111111111111')" class="px-2.5 py-1 rounded-md bg-gray-800 hover:bg-gray-700 text-purple-400 mono transition cursor-pointer">
+          Native Vote Program
+        </button>
+      </div>
+    </div>
+
+    <!-- Status / Loader / Error -->
+    <div id="statusBox" class="hidden mb-6 p-4 rounded-xl text-sm"></div>
+
+    <!-- Results Container -->
+    <div id="outputContainer" class="space-y-6"></div>
+
+  </main>
+
+  <footer class="border-t border-gray-800/90 py-5 text-center text-xs text-gray-500">
+    Direct Solana JSON-RPC 2.0 Node Engine • UTC Standardized & Paginated Excel Export Enabled
+  </footer>
+
+  <script>
+    const DEFAULT_RPCS = [
+      { name: "Solana Mainnet RPC", url: "https://api.mainnet.solana.com" },
+      { name: "Solana Beta RPC", url: "https://api.mainnet-beta.solana.com" },
+      { name: "PublicNode Solana", url: "https://solana-rpc.publicnode.com" }
+    ];
+
+    let customRpcUrl = localStorage.getItem("sol_custom_rpc") || "";
+    if (customRpcUrl) {
+      document.getElementById("customRpcInput").value = customRpcUrl;
+    }
+
+    let currentExportData = null;
+    let isExportingAll = false;
+
+    function toggleRpcInput() {
+      document.getElementById("customRpcBox").classList.toggle("hidden");
+    }
+
+    function saveCustomRpc() {
+      customRpcUrl = document.getElementById("customRpcInput").value.trim();
+      if (customRpcUrl) {
+        localStorage.setItem("sol_custom_rpc", customRpcUrl);
+        showStatus("Custom RPC endpoint saved and prioritized.");
+      } else {
+        localStorage.removeItem("sol_custom_rpc");
+        showStatus("Cleared custom RPC. Using default public Solana nodes.");
+      }
+    }
+
+    // Live UTC clock
+    function updateClock() {
+      const now = new Date().toISOString().replace("T", " ").replace(/\.\d+Z$/, " UTC");
+      document.getElementById("utcClock").textContent = now;
+    }
+    setInterval(updateClock, 1000);
+    updateClock();
+
+    function nowUTC() {
+      return new Date().toISOString().replace("T", " ").replace(/\.\d+Z$/, " UTC");
+    }
+
+    // JSON-RPC 2.0 caller with failover across Solana RPC nodes
+    async function solanaRpcCall(method, params) {
+      const endpoints = customRpcUrl
+        ? [{ name: "Custom RPC", url: customRpcUrl }, ...DEFAULT_RPCS]
+        : DEFAULT_RPCS;
+
+      let lastErr = "All Solana RPC endpoints timed out or rate-limited (HTTP 429).";
+
+      for (const ep of endpoints) {
+        const controller = new AbortController();
+        const timer = setTimeout(() => controller.abort(), 10000);
+        try {
+          const res = await fetch(ep.url, {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ jsonrpc: "2.0", id: 1, method, params }),
+            signal: controller.signal
+          });
+          clearTimeout(timer);
+
+          if (res.status === 429) {
+            lastErr = `${ep.name} rate-limited (429). Switching node...`;
+            continue;
+          }
+          if (!res.ok) {
+            lastErr = `${ep.name} HTTP ${res.status}`;
+            continue;
+          }
+
+          const json = await res.json();
+          if (json.error) {
+            throw new Error(json.error.message || "Invalid Solana RPC parameter");
+          }
+
+          document.getElementById("networkBadge").textContent = `● Connected (${ep.name})`;
+          return json.result;
+        } catch (err) {
+          clearTimeout(timer);
+          if (err.message && err.message.includes("Invalid param")) {
+            throw new Error("INVALID_INPUT");
+          }
+          lastErr = err.message || lastErr;
+        }
+      }
+      throw new Error(lastErr);
+    }
+
+    function quickFill(val) {
+      document.getElementById("searchInput").value = val;
+      handleSearch();
+    }
+
+    function showStatus(msg, isError = false) {
+      const box = document.getElementById("statusBox");
+      box.classList.remove("hidden", "bg-red-500/10", "border-red-500/30", "text-red-400", "bg-purple-500/10", "border-purple-500/30", "text-purple-300");
+      box.classList.add("border");
+      if (isError) {
+        box.classList.add("bg-red-500/10", "border-red-500/30", "text-red-400");
+      } else {
+        box.classList.add("bg-purple-500/10", "border-purple-500/30", "text-purple-300");
+      }
+      box.innerHTML = msg;
+    }
+
+    function hideStatus() {
+      document.getElementById("statusBox").classList.add("hidden");
+    }
+
+    function formatSOL(lamports) {
+      if (typeof lamports !== "number") return "0.000000000 SOL";
+      return (lamports / 1e9).toFixed(9) + " SOL";
+    }
+
+    function lamportsToSolNum(lamports) {
+      if (typeof lamports !== "number") return 0;
+      return Number((lamports / 1e9).toFixed(9));
+    }
+
+    function shortHash(str) {
+      if (!str || str.length < 20) return str;
+      return str.slice(0, 10) + "..." + str.slice(-10);
+    }
+
+    function formatUTC(unix) {
+      if (!unix) return null;
+      return new Date(unix * 1000).toISOString().replace("T", " ").replace(".000Z", " UTC");
+    }
+
+    function formatLocal(unix) {
+      if (!unix) return null;
+      return new Date(unix * 1000).toLocaleString();
+    }
+
+    // Build Excel file for Address
+    function buildSolanaAddressWorkbook(address, solLamports, tokens, signatures) {
+      const wb = XLSX.utils.book_new();
+
+      const summaryRows = [
+        { Metric: "Solana Address", Value: address },
+        { Metric: "Report Generated (UTC)", Value: nowUTC() },
+        { Metric: "SOL Balance", Value: lamportsToSolNum(solLamports) },
+        { Metric: "SOL Balance (Lamports)", Value: solLamports },
+        { Metric: "SPL Token Accounts Found", Value: tokens.length },
+        { Metric: "Signatures Exported", Value: signatures.length }
+      ];
+      XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet(summaryRows), "Wallet_Summary");
+
+      if (tokens.length > 0) {
+        const tokenRows = tokens.map((t, i) => ({
+          Index: i + 1,
+          Mint_Address: t.mint,
+          Token_Account: t.pubkey,
+          UI_Amount: t.uiAmount,
+          Decimals: t.decimals
+        }));
+        XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet(tokenRows), "SPL_Tokens");
+      }
+
+      const txRows = signatures.map((sig, idx) => ({
+        Row_No: idx + 1,
+        Signature: sig.signature,
+        Status: sig.err ? "Failed" : "Success",
+        Confirmation_Status: sig.confirmationStatus || "finalized",
+        Block_Timestamp_UTC: formatUTC(sig.blockTime) || "Pending",
+        Slot: sig.slot,
+        Memo: sig.memo || "",
+        Error_Detail: sig.err ? JSON.stringify(sig.err) : ""
+      }));
+      XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet(txRows), "Signatures");
+
+      XLSX.writeFile(wb, `SOL_Address_${address.slice(0, 10)}_${signatures.length}txs.xlsx`);
+    }
+
+    // Export currently loaded view
+    function downloadLoadedExcel() {
+      if (!currentExportData) return;
+
+      if (currentExportData.type === "tx") {
+        const wb = XLSX.utils.book_new();
+        const { sig, tx, queriedAtUTC } = currentExportData;
+        const meta = tx.meta || {};
+        const keys = tx.transaction?.message?.accountKeys || [];
+        const instructions = tx.transaction?.message?.instructions || [];
+
+        const overviewRows = [
+          { Field: "Transaction Signature", Value: sig },
+          { Field: "Status", Value: meta.err ? `Failed: ${JSON.stringify(meta.err)}` : "Success" },
+          { Field: "Block Timestamp (UTC)", Value: formatUTC(tx.blockTime) || "Unavailable" },
+          { Field: "Inspected At (UTC)", Value: queriedAtUTC },
+          { Field: "Slot", Value: tx.slot },
+          { Field: "Transaction Fee (SOL)", Value: lamportsToSolNum(meta.fee || 0) },
+          { Field: "Transaction Fee (Lamports)", Value: meta.fee || 0 },
+          { Field: "Compute Units Consumed", Value: meta.computeUnitsConsumed || "N/A" },
+          { Field: "Version", Value: tx.version !== undefined ? String(tx.version) : "legacy" }
+        ];
+        XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet(overviewRows), "Transaction_Overview");
+
+        const balanceRows = keys.map((k, idx) => {
+          const pubkey = typeof k === "string" ? k : k.pubkey;
+          const pre = meta.preBalances?.[idx] ?? 0;
+          const post = meta.postBalances?.[idx] ?? 0;
+          const delta = post - pre;
+          return {
+            Account_Index: idx,
+            Account_Address: pubkey,
+            Signer: typeof k === "object" ? Boolean(k.signer) : (idx === 0),
+            Writable: typeof k === "object" ? Boolean(k.writable) : true,
+            Pre_Balance_SOL: lamportsToSolNum(pre),
+            Post_Balance_SOL: lamportsToSolNum(post),
+            Change_SOL: lamportsToSolNum(delta)
+          };
+        });
+        XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet(balanceRows), "SOL_Balance_Changes");
+
+        const ixRows = instructions.map((ix, idx) => ({
+          Instruction_No: idx + 1,
+          Program: ix.program || "unknown",
+          Program_ID: ix.programId || "",
+          Instruction_Type: ix.parsed?.type || "Raw / Unparsed",
+          Parsed_Info: ix.parsed?.info ? JSON.stringify(ix.parsed.info) : (ix.data || "")
+        }));
+        XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet(ixRows), "Instructions");
+
+        XLSX.writeFile(wb, `SOL_TX_${sig.slice(0, 12)}.xlsx`);
+      } else if (currentExportData.type === "address") {
+        const { address, solLamports, tokens, signatures } = currentExportData;
+        buildSolanaAddressWorkbook(address, solLamports, tokens, signatures);
+      }
+    }
+
+    // Paginate backwards and download ALL signatures for the address
+    async function downloadAllSolanaExcel() {
+      if (!currentExportData || currentExportData.type !== "address" || isExportingAll) return;
+      isExportingAll = true;
+
+      const btn = document.getElementById("exportAllBtn");
+      const { address, solLamports, tokens, signatures } = currentExportData;
+      const seen = new Set(signatures.map(s => s.signature));
+      const allSigs = [...signatures];
+      let beforeSig = allSigs.length > 0 ? allSigs[allSigs.length - 1].signature : null;
+
+      try {
+        while (beforeSig) {
+          if (btn) btn.textContent = `⏳ Fetching ${allSigs.length.toLocaleString()} TXs...`;
+          showStatus(`Paginating Solana ledger history: <strong>${allSigs.length.toLocaleString()}</strong> signatures fetched so far...`);
+
+          const batch = await solanaRpcCall("getSignaturesForAddress", [
+            address,
+            { limit: 1000, before: beforeSig }
+          ]);
+
+          if (!Array.isArray(batch) || batch.length === 0) break;
+
+          let added = 0;
+          for (const item of batch) {
+            if (!seen.has(item.signature)) {
+              seen.add(item.signature);
+              allSigs.push(item);
+              added++;
+            }
+          }
+
+          if (added === 0 || batch.length < 1000) break;
+          beforeSig = batch[batch.length - 1].signature;
+          // Small pause to respect public RPC rate limits
+          await new Promise(r => setTimeout(r, 350));
+        }
+
+        currentExportData.signatures = allSigs;
+        renderAddressSignatures();
+        hideStatus();
+        buildSolanaAddressWorkbook(address, solLamports, tokens, allSigs);
+      } catch (err) {
+        showStatus(`Stopped at ${allSigs.length.toLocaleString()} signatures (${err.message}). Exporting collected rows...`, true);
+        buildSolanaAddressWorkbook(address, solLamports, tokens, allSigs);
+      } finally {
+        isExportingAll = false;
+        if (btn) btn.textContent = `⬇ Export All History (.xlsx)`;
+      }
+    }
+
+    // Load next 50 signatures into UI
+    async function loadMoreSignatures() {
+      if (!currentExportData || currentExportData.type !== "address") return;
+      const btn = document.getElementById("loadMoreBtn");
+      const { address, signatures } = currentExportData;
+      if (signatures.length === 0) return;
+
+      const beforeSig = signatures[signatures.length - 1].signature;
+      if (btn) btn.textContent = "Loading older signatures...";
+
+      try {
+        const batch = await solanaRpcCall("getSignaturesForAddress", [
+          address,
+          { limit: 50, before: beforeSig }
+        ]);
+        const seen = new Set(signatures.map(s => s.signature));
+        for (const item of batch) {
+          if (!seen.has(item.signature)) signatures.push(item);
+        }
+        renderAddressSignatures();
+        if (batch.length < 50 && btn) btn.classList.add("hidden");
+      } catch (err) {
+        showStatus(err.message, true);
+      } finally {
+        if (btn) btn.textContent = "Load More (+50 Older Transactions)";
+      }
+    }
+
+    async function handleSearch() {
+      const query = document.getElementById("searchInput").value.trim();
+      const out = document.getElementById("outputContainer");
+      out.innerHTML = "";
+      currentExportData = null;
+
+      if (!query) {
+        showStatus("Please enter a valid Solana Base58 Address or Transaction Signature.", true);
+        return;
+      }
+
+      // Base58 check: Signatures are ~86-88 chars; Public Keys / Addresses are 32-44 chars
+      const isBase58 = /^[1-9A-HJ-NP-Za-km-z]+$/.test(query);
+      if (!isBase58) {
+        showStatus("Invalid Base58 characters detected. Check your Solana address or signature.", true);
+        return;
+      }
+
+      if (query.length >= 80) {
+        await fetchSolanaTransaction(query);
+      } else if (query.length >= 32 && query.length <= 44) {
+        await fetchSolanaAddress(query);
+      } else {
+        showStatus("Input length does not match a Solana Address (32–44 chars) or Signature (87–88 chars).", true);
+      }
+    }
+
+    // 1. FETCH SOLANA TRANSACTION DETAILS
+    async function fetchSolanaTransaction(sig) {
+      showStatus("Querying Solana Mainnet RPC node for transaction...");
+      try {
+        const tx = await solanaRpcCall("getTransaction", [
+          sig,
+          { encoding: "jsonParsed", maxSupportedTransactionVersion: 0 }
+        ]);
+
+        if (!tx) {
+          showStatus("Transaction not found on Solana Mainnet (or pruned from public node window).", true);
+          return;
+        }
+
+        const queriedAtUTC = nowUTC();
+        const meta = tx.meta || {};
+        const success = meta.err === null;
+        const utcTime = formatUTC(tx.blockTime);
+        const localTime = formatLocal(tx.blockTime);
+        const keys = tx.transaction?.message?.accountKeys || [];
+        const instructions = tx.transaction?.message?.instructions || [];
+
+        currentExportData = { type: "tx", sig, tx, queriedAtUTC };
+
+        // Account SOL Balance Deltas HTML
+        const accountsHtml = keys.map((k, idx) => {
+          const pubkey = typeof k === "string" ? k : k.pubkey;
+          const isSigner = typeof k === "object" ? k.signer : (idx === 0);
+          const pre = meta.preBalances?.[idx] ?? 0;
+          const post = meta.postBalances?.[idx] ?? 0;
+          const delta = post - pre;
+          const deltaStr = delta === 0
+            ? "0.000000000 SOL"
+            : `${delta > 0 ? "+" : ""}${formatSOL(delta)}`;
+          const deltaColor = delta > 0 ? "text-emerald-400" : (delta < 0 ? "text-rose-400" : "text-gray-500");
+
+          return `
+            <div class="p-3 rounded-lg bg-[#090b10] border border-gray-800 flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+              <div class="min-w-0">
+                <div class="flex items-center gap-2">
+                  <button onclick="quickFill('${pubkey}')" class="mono text-xs text-[#14F195] hover:underline break-all text-left cursor-pointer">${pubkey}</button>
+                  ${isSigner ? `<span class="px-1.5 py-0.5 text-[10px] rounded bg-purple-500/20 text-purple-300 shrink-0">SIGNER</span>` : ""}
+                </div>
+                <p class="text-[11px] text-gray-500 mono mt-0.5">Post Balance: ${formatSOL(post)}</p>
+              </div>
+              <span class="mono text-xs font-semibold ${deltaColor} shrink-0">${deltaStr}</span>
+            </div>
+          `;
+        }).join("");
+
+        // Parsed Instructions HTML
+        const instructionsHtml = instructions.map((ix, idx) => {
+          const progName = ix.program ? ix.program.toUpperCase() : "CUSTOM PROGRAM";
+          const parsedType = ix.parsed?.type ? ` • ${ix.parsed.type}` : "";
+          const infoJson = ix.parsed?.info
+            ? `<pre class="mt-2 p-2.5 rounded bg-[#06080c] text-[11px] text-gray-300 overflow-x-auto mono">${JSON.stringify(ix.parsed.info, null, 2)}</pre>`
+            : (ix.data ? `<p class="mt-1.5 text-[11px] text-gray-500 mono break-all">Data (Base58): ${ix.data}</p>` : "");
+
+          return `
+            <div class="p-3.5 rounded-xl bg-[#090b10] border border-gray-800">
+              <div class="flex flex-wrap items-center justify-between gap-2">
+                <span class="text-xs font-semibold text-purple-300">#${idx + 1} ${progName}${parsedType}</span>
+                <span class="mono text-[11px] text-gray-500 break-all">${ix.programId || ""}</span>
+              </div>
+              ${infoJson}
+            </div>
+          `;
+        }).join("");
+
+        hideStatus();
+        document.getElementById("outputContainer").innerHTML = `
+          <div class="card rounded-2xl p-6 shadow-lg">
+            <div class="flex flex-wrap items-start justify-between gap-3 pb-4 border-b border-gray-800">
+              <div class="flex-1 min-w-0">
+                <span class="text-xs uppercase tracking-wider text-gray-400">Transaction Signature</span>
+                <p class="mono text-xs sm:text-sm text-white break-all mt-0.5">${sig}</p>
+              </div>
+              <div class="flex items-center gap-2 shrink-0">
+                <span class="px-3 py-1.5 rounded-full text-xs font-medium ${success ? 'bg-emerald-500/10 text-emerald-400 border border-emerald-500/30' : 'bg-rose-500/10 text-rose-400 border border-rose-500/30'}">
+                  ${success ? '● Success' : '✕ Failed'}
+                </span>
+                <button onclick="downloadLoadedExcel()" class="px-3.5 py-1.5 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-gray-950 font-semibold text-xs transition cursor-pointer">
+                  ⬇ Download Excel (.xlsx)
+                </button>
+              </div>
+            </div>
+
+            <div class="grid grid-cols-2 sm:grid-cols-4 gap-4 my-5">
+              <div class="p-3 rounded-xl bg-[#090b10] border border-gray-800">
+                <p class="text-xs text-gray-400">Block Time (UTC)</p>
+                <p class="mono text-xs font-semibold text-[#14F195] mt-1">${utcTime || "Unavailable"}</p>
+                <p class="text-[11px] text-gray-500 mt-0.5">${localTime || `Checked: ${queriedAtUTC}`}</p>
+              </div>
+              <div class="p-3 rounded-xl bg-[#090b10] border border-gray-800">
+                <p class="text-xs text-gray-400">Slot Number</p>
+                <p class="mono text-sm font-semibold text-white mt-1">#${tx.slot.toLocaleString()}</p>
+                <p class="text-[11px] text-gray-500 mt-0.5">Version: ${tx.version !== undefined ? tx.version : "legacy"}</p>
+              </div>
+              <div class="p-3 rounded-xl bg-[#090b10] border border-gray-800">
+                <p class="text-xs text-gray-400">Network Fee</p>
+                <p class="mono text-sm font-semibold text-amber-400 mt-1">${formatSOL(meta.fee || 0)}</p>
+                <p class="text-[11px] text-gray-500 mt-0.5">${(meta.fee || 0).toLocaleString()} lamports</p>
+              </div>
+              <div class="p-3 rounded-xl bg-[#090b10] border border-gray-800">
+                <p class="text-xs text-gray-400">Compute Units</p>
+                <p class="mono text-sm font-semibold text-purple-300 mt-1">${meta.computeUnitsConsumed ? meta.computeUnitsConsumed.toLocaleString() : "N/A"}</p>
+                <p class="text-[11px] text-gray-500 mt-0.5">${instructions.length} instruction(s)</p>
+              </div>
+            </div>
+
+            <div class="space-y-6 mt-6">
+              <div>
+                <h3 class="text-sm font-semibold text-gray-300 mb-3">SOL Balance Changes (${keys.length} Accounts)</h3>
+                <div class="space-y-2">${accountsHtml}</div>
+              </div>
+              <div>
+                <h3 class="text-sm font-semibold text-gray-300 mb-3">Program Instructions (${instructions.length})</h3>
+                <div class="space-y-2.5">${instructionsHtml}</div>
+              </div>
+            </div>
+          </div>
+        `;
+      } catch (err) {
+        showStatus(err.message === "INVALID_INPUT" ? "Invalid Solana Transaction Signature." : err.message, true);
+      }
+    }
+
+    function renderAddressSignatures() {
+      if (!currentExportData || currentExportData.type !== "address") return;
+      const { signatures } = currentExportData;
+      const listEl = document.getElementById("addressTxList");
+      const countEl = document.getElementById("loadedSigCount");
+      if (!listEl) return;
+
+      if (countEl) {
+        countEl.textContent = `Showing ${signatures.length.toLocaleString()} recent signatures (UTC Timestamps • Click Signature to inspect)`;
+      }
+
+      if (signatures.length === 0) {
+        listEl.innerHTML = `<p class="text-sm text-gray-400">No transaction signatures found for this address.</p>`;
+        return;
+      }
+
+      listEl.innerHTML = signatures.map(sig => {
+        const ok = sig.err === null;
+        const utcStr = formatUTC(sig.blockTime);
+        return `
+          <div class="p-4 rounded-xl bg-[#090b10] border border-gray-800 hover:border-gray-700 transition flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+            <div>
+              <div class="flex items-center gap-2">
+                <span class="px-2 py-0.5 rounded text-xs font-medium ${ok ? 'bg-emerald-500/10 text-emerald-400' : 'bg-rose-500/10 text-rose-400'}">
+                  ${ok ? 'SUCCESS' : 'FAILED'}
+                </span>
+                <button onclick="quickFill('${sig.signature}')" class="mono text-xs sm:text-sm text-[#14F195] hover:underline cursor-pointer">
+                  ${shortHash(sig.signature)}
+                </button>
+              </div>
+              <p class="text-xs mono text-gray-400 mt-1.5">
+                ${utcStr ? `${utcStr} • Slot #${sig.slot.toLocaleString()}` : `Slot #${sig.slot.toLocaleString()}`}
+                ${sig.memo ? ` • Memo: ${sig.memo}` : ''}
+              </p>
+            </div>
+            <div class="text-left sm:text-right">
+              <span class="text-xs px-2.5 py-1 rounded-md bg-gray-800 text-gray-300 mono">
+                ${sig.confirmationStatus || "finalized"}
+              </span>
+            </div>
+          </div>
+        `;
+      }).join("");
+    }
+
+    // 2. FETCH SOLANA ADDRESS BALANCE, SPL TOKENS & SIGNATURES
+    async function fetchSolanaAddress(address) {
+      showStatus("Querying Solana Mainnet RPC node for wallet balance & history...");
+      try {
+        const [balRes, sigsRes, tokenRes] = await Promise.all([
+          solanaRpcCall("getBalance", [address, { commitment: "finalized" }]),
+          solanaRpcCall("getSignaturesForAddress", [address, { limit: 50 }]),
+          solanaRpcCall("getTokenAccountsByOwner", [
+            address,
+            { programId: "TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA" },
+            { encoding: "jsonParsed" }
+          ]).catch(() => ({ value: [] }))
+        ]);
+
+        const solLamports = balRes?.value ?? 0;
+        const signatures = Array.isArray(sigsRes) ? sigsRes : [];
+        const tokens = (tokenRes?.value || []).map(item => {
+          const info = item.account?.data?.parsed?.info || {};
+          return {
+            pubkey: item.pubkey,
+            mint: info.mint || "Unknown Mint",
+            uiAmount: info.tokenAmount?.uiAmountString || "0",
+            decimals: info.tokenAmount?.decimals ?? 0
+          };
+        }).filter(t => Number(t.uiAmount) > 0);
+
+        currentExportData = { type: "address", address, solLamports, tokens, signatures };
+
+        const tokensHtml = tokens.length === 0
+          ? ""
+          : `
+            <div class="mt-6">
+              <h3 class="text-sm font-semibold text-gray-300 mb-3">SPL Token Holdings (${tokens.length})</h3>
+              <div class="grid sm:grid-cols-2 gap-2.5">
+                ${tokens.slice(0, 12).map(t => `
+                  <div class="p-3 rounded-xl bg-[#090b10] border border-gray-800 flex items-center justify-between gap-2">
+                    <div class="min-w-0">
+                      <p class="text-[11px] text-gray-400">Mint</p>
+                      <button onclick="quickFill('${t.mint}')" class="mono text-xs text-purple-400 hover:underline truncate block cursor-pointer">${shortHash(t.mint)}</button>
+                    </div>
+                    <span class="mono text-xs font-semibold text-white shrink-0">${Number(t.uiAmount).toLocaleString()}</span>
+                  </div>
+                `).join("")}
+              </div>
+            </div>
+          `;
+
+        hideStatus();
+        document.getElementById("outputContainer").innerHTML = `
+          <div class="card rounded-2xl p-6 shadow-lg">
+            <div class="flex flex-wrap items-start justify-between gap-3 pb-4 border-b border-gray-800">
+              <div class="flex-1 min-w-0">
+                <span class="text-xs uppercase tracking-wider text-gray-400">Solana Public Key / Address</span>
+                <p class="mono text-xs sm:text-sm text-white break-all mt-0.5">${address}</p>
+              </div>
+              <div class="flex flex-wrap items-center gap-2 shrink-0">
+                <button onclick="downloadLoadedExcel()" class="px-3.5 py-2 rounded-xl bg-gray-800 hover:bg-gray-700 text-[#14F195] border border-[#14F195]/30 font-semibold text-xs transition cursor-pointer">
+                  ⬇ Export Loaded (.xlsx)
+                </button>
+                <button id="exportAllBtn" onclick="downloadAllSolanaExcel()" class="px-3.5 py-2 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-gray-950 font-semibold text-xs transition cursor-pointer">
+                  ⬇ Export All History (.xlsx)
+                </button>
+              </div>
+            </div>
+
+            <div class="grid grid-cols-1 sm:grid-cols-3 gap-4 my-5">
+              <div class="p-4 rounded-xl bg-[#090b10] border border-gray-800">
+                <p class="text-xs text-gray-400">SOL Balance</p>
+                <p class="mono text-base font-bold text-[#14F195] mt-1">${formatSOL(solLamports)}</p>
+                <p class="text-[11px] text-gray-500 mt-0.5">${solLamports.toLocaleString()} lamports</p>
+              </div>
+              <div class="p-4 rounded-xl bg-[#090b10] border border-gray-800">
+                <p class="text-xs text-gray-400">Active SPL Tokens</p>
+                <p class="mono text-base font-bold text-purple-400 mt-1">${tokens.length}</p>
+                <p class="text-[11px] text-gray-500 mt-0.5">Non-zero token accounts</p>
+              </div>
+              <div class="p-4 rounded-xl bg-[#090b10] border border-gray-800">
+                <p class="text-xs text-gray-400">Loaded Signatures</p>
+                <p class="mono text-base font-bold text-white mt-1">${signatures.length.toLocaleString()}${signatures.length === 50 ? "+" : ""}</p>
+                <p class="text-[11px] text-gray-500 mt-0.5">Click Export All for full ledger</p>
+              </div>
+            </div>
+
+            ${tokensHtml}
+
+            <div class="mt-6">
+              <h3 id="loadedSigCount" class="text-sm font-semibold text-gray-300 mb-3"></h3>
+              <div id="addressTxList" class="space-y-3"></div>
+              ${signatures.length === 50 ? `
+                <div class="mt-5 text-center">
+                  <button id="loadMoreBtn" onclick="loadMoreSignatures()" class="px-5 py-2.5 rounded-xl bg-gray-800 hover:bg-gray-700 text-[#14F195] border border-gray-700 text-xs font-semibold transition cursor-pointer">
+                    Load More (+50 Older Transactions)
+                  </button>
+                </div>
+              ` : ''}
+            </div>
+          </div>
+        `;
+
+        renderAddressSignatures();
+      } catch (err) {
+        showStatus(err.message === "INVALID_INPUT" ? "Invalid Solana Base58 Address." : err.message, true);
+      }
+    }
+  </script>
+</body>
+</html>
