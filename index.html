@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>SOL Pulse Explorer — Wallet, TX & Validator Staking Inspector</title>
+  <title>SOL Pulse Explorer — Inflation, MEV & Priority Fee Analytics</title>
   <script src="https://cdn.tailwindcss.com"></script>
   <script src="https://cdn.sheetjs.com/xlsx-latest/package/dist/xlsx.full.min.js"></script>
   <style>
@@ -17,12 +17,12 @@
 
   <!-- Navbar -->
   <header class="border-b border-gray-800/90 bg-[#0c101a] sticky top-0 z-10">
-    <div class="max-w-5xl mx-auto px-4 py-4 flex flex-wrap items-center justify-between gap-3">
+    <div class="max-w-6xl mx-auto px-4 py-4 flex flex-wrap items-center justify-between gap-3">
       <div class="flex items-center gap-2.5">
         <div class="w-9 h-9 rounded-lg sol-gradient flex items-center justify-center text-gray-950 font-extrabold text-base">◎</div>
         <div>
           <h1 class="text-lg font-bold text-white tracking-tight">SOL Pulse Explorer</h1>
-          <p class="text-xs text-gray-400">Wallet, Transaction & Validator Staking Inspector</p>
+          <p class="text-xs text-gray-400">Validator Rewards (Inflation • MEV • Priority Fees) & Delegator Inspector</p>
         </div>
       </div>
       <div class="flex items-center gap-3">
@@ -33,59 +33,66 @@
   </header>
 
   <!-- Main Content -->
-  <main class="flex-1 max-w-5xl w-full mx-auto px-4 py-8">
+  <main class="flex-1 max-w-6xl w-full mx-auto px-4 py-8">
 
-    <!-- Search Bar + Mode Selector + Custom RPC -->
+    <!-- Control Panel -->
     <div class="card rounded-2xl p-5 sm:p-6 shadow-xl mb-8">
       <div class="flex flex-wrap items-center justify-between gap-2 mb-3">
         <div class="flex items-center gap-2">
-          <button id="modeAutoBtn" onclick="setSearchMode('auto')" class="px-3 py-1.5 rounded-lg text-xs font-semibold bg-purple-600 text-white cursor-pointer">
+          <button id="modeAutoBtn" onclick="setSearchMode('auto')" class="px-3 py-1.5 rounded-lg text-xs font-semibold bg-gray-800 text-gray-300 hover:bg-gray-700 cursor-pointer">
             Auto-Detect (Wallet / TX / Validator)
           </button>
-          <button id="modeStakingBtn" onclick="setSearchMode('staking')" class="px-3 py-1.5 rounded-lg text-xs font-semibold bg-gray-800 text-gray-300 hover:bg-gray-700 cursor-pointer">
+          <button id="modeStakingBtn" onclick="setSearchMode('staking')" class="px-3 py-1.5 rounded-lg text-xs font-semibold bg-purple-600 text-white cursor-pointer">
             Validator / Stake Account Analytics
           </button>
         </div>
         <button onclick="toggleRpcInput()" class="text-xs text-purple-400 hover:text-purple-300 underline cursor-pointer">
-          ⚙ Custom RPC Endpoint (Recommended for Delegators)
+          ⚙ Custom RPC Endpoint (QuickNode / Helius)
         </button>
       </div>
 
       <!-- Optional Custom RPC Box -->
       <div id="customRpcBox" class="hidden mb-4 p-3 rounded-xl bg-[#090b10] border border-gray-800">
-        <label class="block text-xs text-gray-400 mb-1">Private Solana RPC URL (QuickNode, Helius, Alchemy) — required for scanning all delegators:</label>
+        <label class="block text-xs text-gray-400 mb-1">Private Solana RPC URL (QuickNode, Helius, Alchemy) — required for full Stake Program delegator scans:</label>
         <div class="flex gap-2">
           <input id="customRpcInput" type="text" placeholder="https://your-endpoint.solana-mainnet.quiknode.pro/..." class="flex-1 bg-[#10141f] border border-gray-700 rounded-lg px-3 py-1.5 text-xs mono text-white focus:border-purple-500 focus:outline-none" />
           <button onclick="saveCustomRpc()" class="px-3 py-1.5 rounded-lg bg-purple-600 hover:bg-purple-500 text-white text-xs font-semibold cursor-pointer">Apply</button>
         </div>
       </div>
 
-      <!-- Date Range & Epoch Filter (For Staking / Validator Rewards) -->
-      <div class="grid grid-cols-1 sm:grid-cols-3 gap-3 mb-3 p-3 rounded-xl bg-[#090b10] border border-gray-800/80">
-        <div>
-          <label class="block text-[11px] text-gray-400 mb-1">Reward Window Preset</label>
-          <select id="rewardPreset" onchange="applyDatePreset()" class="w-full bg-[#10141f] border border-gray-700 rounded-lg px-2.5 py-1.5 text-xs text-white focus:outline-none">
-            <option value="10">Last 10 Epochs (~20–25 Days)</option>
-            <option value="15">Last 15 Epochs (~30–35 Days)</option>
-            <option value="30">Last 30 Epochs (~60–70 Days)</option>
-            <option value="custom">Custom UTC Date Range</option>
-          </select>
+      <!-- Date Filter Bar -->
+      <div class="p-3.5 rounded-xl bg-[#090b10] border border-gray-800/80 mb-3">
+        <div class="flex flex-wrap items-center justify-between gap-2 mb-2.5">
+          <span class="text-[11px] uppercase tracking-wider text-gray-400 font-semibold">Date Filter (UTC)</span>
+          <div class="flex flex-wrap gap-1.5" id="datePresetPills">
+            <button onclick="selectQuickDate('today', this)" class="preset-pill px-2.5 py-1 rounded-md text-[11px] bg-gray-800 hover:bg-gray-700 text-gray-300 cursor-pointer">Today</button>
+            <button onclick="selectQuickDate('7d', this)" class="preset-pill px-2.5 py-1 rounded-md text-[11px] bg-gray-800 hover:bg-gray-700 text-gray-300 cursor-pointer">Last 7D</button>
+            <button onclick="selectQuickDate('30d', this)" class="preset-pill px-2.5 py-1 rounded-md text-[11px] bg-purple-600 text-white font-semibold cursor-pointer">Last 30D</button>
+            <button onclick="selectQuickDate('90d', this)" class="preset-pill px-2.5 py-1 rounded-md text-[11px] bg-gray-800 hover:bg-gray-700 text-gray-300 cursor-pointer">Last 90D</button>
+            <button onclick="selectQuickDate('mtd', this)" class="preset-pill px-2.5 py-1 rounded-md text-[11px] bg-gray-800 hover:bg-gray-700 text-gray-300 cursor-pointer">MTD</button>
+            <button onclick="selectQuickDate('ytd', this)" class="preset-pill px-2.5 py-1 rounded-md text-[11px] bg-gray-800 hover:bg-gray-700 text-gray-300 cursor-pointer">YTD</button>
+            <button onclick="selectQuickDate('custom', this)" id="customPillBtn" class="preset-pill px-2.5 py-1 rounded-md text-[11px] bg-gray-800 hover:bg-gray-700 text-gray-300 cursor-pointer">Custom Range</button>
+          </div>
         </div>
-        <div>
-          <label class="block text-[11px] text-gray-400 mb-1">From Date (UTC)</label>
-          <input id="startDateUtc" type="date" onchange="document.getElementById('rewardPreset').value='custom'" class="w-full bg-[#10141f] border border-gray-700 rounded-lg px-2.5 py-1.5 text-xs mono text-white focus:outline-none" />
-        </div>
-        <div>
-          <label class="block text-[11px] text-gray-400 mb-1">To Date (UTC)</label>
-          <input id="endDateUtc" type="date" onchange="document.getElementById('rewardPreset').value='custom'" class="w-full bg-[#10141f] border border-gray-700 rounded-lg px-2.5 py-1.5 text-xs mono text-white focus:outline-none" />
+
+        <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+          <div>
+            <label class="block text-[11px] text-gray-400 mb-1">From Date (UTC)</label>
+            <input id="startDateUtc" type="date" onchange="markCustomDate()" class="w-full bg-[#10141f] border border-gray-700 rounded-lg px-3 py-1.5 text-xs mono text-white focus:border-purple-500 focus:outline-none" />
+          </div>
+          <div>
+            <label class="block text-[11px] text-gray-400 mb-1">To Date (UTC)</label>
+            <input id="endDateUtc" type="date" onchange="markCustomDate()" class="w-full bg-[#10141f] border border-gray-700 rounded-lg px-3 py-1.5 text-xs mono text-white focus:border-purple-500 focus:outline-none" />
+          </div>
         </div>
       </div>
 
+      <!-- Search Input -->
       <div class="flex flex-col sm:flex-row gap-3">
         <input
           id="searchInput"
           type="text"
-          placeholder="Paste Validator Vote Account, Stake Account, Wallet Address, or TX Signature..."
+          placeholder="Paste Validator Vote Account, Node Identity, Stake Account, Wallet, or TX Signature..."
           class="flex-1 bg-[#090b10] border border-gray-700 focus:border-[#14F195] focus:outline-none rounded-xl px-4 py-3 text-sm mono text-white placeholder-gray-500"
           onkeydown="if(event.key==='Enter') handleSearch()"
         />
@@ -100,7 +107,6 @@
       <!-- Quick Sample Buttons -->
       <div class="mt-3 flex flex-wrap items-center gap-2 text-xs text-gray-400">
         <span>Samples:</span>
-        <button onclick="quickFill('CertusDeBfgJu8Js5Lc5c2s623a6f33333333333333', 'staking')" class="hidden"></button>
         <button onclick="quickFill('he1iusunGwqrNtafDtLdhsUQDFvo13z9sUa36PauBtk', 'staking')" class="px-2.5 py-1 rounded-md bg-gray-800 hover:bg-gray-700 text-purple-300 mono transition cursor-pointer">
           Helius Validator Vote Account
         </button>
@@ -122,7 +128,7 @@
   </main>
 
   <footer class="border-t border-gray-800/90 py-5 text-center text-xs text-gray-500">
-    Direct Solana JSON-RPC 2.0 Node Engine • Validator Staking, Delegators & UTC Epoch/Daily Analytics
+    Direct Solana JSON-RPC 2.0 Engine • Separate Inflation, MEV & Priority Fee Breakdown + Delegator Export
   </footer>
 
   <script>
@@ -134,32 +140,53 @@
 
     const STAKE_PROGRAM_ID = "Stake11111111111111111111111111111111";
     const VOTE_PROGRAM_ID = "Vote111111111111111111111111111111111111111";
+    const JITO_TIP_DISTRIBUTION_PROGRAM = "4R3gSG8BpU4t19KYj8CfnbtRpnT8gtk4dvTHxVRwc2r7";
 
     let customRpcUrl = localStorage.getItem("sol_custom_rpc") || "";
     if (customRpcUrl) document.getElementById("customRpcInput").value = customRpcUrl;
 
-    let searchMode = "auto";
+    let searchMode = "staking";
     let currentExportData = null;
-    let isExportingAll = false;
 
-    // Initialize default date pickers (last 30 days UTC)
-    function initDates() {
-      const end = new Date();
-      const start = new Date(end.getTime() - 30 * 86400 * 1000);
-      document.getElementById("endDateUtc").value = end.toISOString().slice(0, 10);
-      document.getElementById("startDateUtc").value = start.toISOString().slice(0, 10);
-    }
-    initDates();
+    // Date filter helpers
+    function selectQuickDate(preset, btnEl) {
+      document.querySelectorAll(".preset-pill").forEach(b => {
+        b.className = "preset-pill px-2.5 py-1 rounded-md text-[11px] bg-gray-800 hover:bg-gray-700 text-gray-300 cursor-pointer";
+      });
+      if (btnEl) {
+        btnEl.className = "preset-pill px-2.5 py-1 rounded-md text-[11px] bg-purple-600 text-white font-semibold cursor-pointer";
+      }
 
-    function applyDatePreset() {
-      const val = document.getElementById("rewardPreset").value;
-      if (val === "custom") return;
-      const epochs = Number(val);
-      const end = new Date();
-      const start = new Date(end.getTime() - epochs * 2.2 * 86400 * 1000);
-      document.getElementById("endDateUtc").value = end.toISOString().slice(0, 10);
+      const now = new Date();
+      const endStr = now.toISOString().slice(0, 10);
+      let start = new Date(now);
+
+      if (preset === "today") {
+        // start = today
+      } else if (preset === "7d") {
+        start = new Date(now.getTime() - 7 * 86400 * 1000);
+      } else if (preset === "30d") {
+        start = new Date(now.getTime() - 30 * 86400 * 1000);
+      } else if (preset === "90d") {
+        start = new Date(now.getTime() - 90 * 86400 * 1000);
+      } else if (preset === "mtd") {
+        start = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), 1));
+      } else if (preset === "ytd") {
+        start = new Date(Date.UTC(now.getUTCFullYear(), 0, 1));
+      } else if (preset === "custom") {
+        return;
+      }
+
       document.getElementById("startDateUtc").value = start.toISOString().slice(0, 10);
+      document.getElementById("endDateUtc").value = endStr;
     }
+
+    function markCustomDate() {
+      selectQuickDate("custom", document.getElementById("customPillBtn"));
+    }
+
+    // Init default 30d window
+    selectQuickDate("30d", document.querySelectorAll(".preset-pill")[2]);
 
     function setSearchMode(mode) {
       searchMode = mode;
@@ -200,7 +227,7 @@
       return new Date().toISOString().replace("T", " ").replace(/\.\d+Z$/, " UTC");
     }
 
-    async function solanaRpcCall(method, params, allowPublicSkip = false) {
+    async function solanaRpcCall(method, params) {
       const endpoints = customRpcUrl
         ? [{ name: "Custom RPC", url: customRpcUrl }, ...DEFAULT_RPCS]
         : DEFAULT_RPCS;
@@ -208,9 +235,6 @@
       let lastErr = "All Solana RPC endpoints timed out or rate-limited.";
 
       for (const ep of endpoints) {
-        if (allowPublicSkip && ep.name !== "Custom RPC") {
-          // Public RPCs block heavy getProgramAccounts scans; only try if custom RPC is not set
-        }
         const controller = new AbortController();
         const timer = setTimeout(() => controller.abort(), 14000);
         try {
@@ -276,18 +300,18 @@
     }
 
     function formatSOL(lamports, decimals = 6) {
-      if (typeof lamports !== "number") return "0.000000 SOL";
+      if (typeof lamports !== "number" || isNaN(lamports)) return "0.000000 SOL";
       return (lamports / 1e9).toLocaleString(undefined, { minimumFractionDigits: decimals, maximumFractionDigits: decimals }) + " SOL";
     }
 
     function lamportsToSolNum(lamports) {
-      if (typeof lamports !== "number") return 0;
+      if (typeof lamports !== "number" || isNaN(lamports)) return 0;
       return Number((lamports / 1e9).toFixed(9));
     }
 
     function shortHash(str) {
       if (!str || str.length < 20) return str;
-      return str.slice(0, 10) + "..." + str.slice(-10);
+      return str.slice(0, 8) + "..." + str.slice(-8);
     }
 
     function formatUTC(unix) {
@@ -295,63 +319,296 @@
       return new Date(unix * 1000).toISOString().replace("T", " ").replace(".000Z", " UTC");
     }
 
-    // EXCEL EXPORT FOR VALIDATOR / STAKING ANALYTICS
+    // Binary search exact Solana epoch range for any UTC start/end timestamp
+    async function findEpochsForDateRange(startTs, endTs, currentEpoch, firstNormalEpoch, firstNormalSlot, slotsPerEpoch) {
+      // Helper to get approximate/exact timestamp of an epoch boundary
+      async function getEpochBoundaryTime(ep) {
+        const slot = firstNormalSlot + (ep - firstNormalEpoch) * slotsPerEpoch;
+        if (slot <= 0) return null;
+        try {
+          return await solanaRpcCall("getBlockTime", [slot]);
+        } catch {
+          // Try +5 slots in case boundary slot was skipped
+          try {
+            return await solanaRpcCall("getBlockTime", [slot + 5]);
+          } catch {
+            return null;
+          }
+        }
+      }
+
+      // Binary search for startEpoch where boundaryTime >= startTs
+      let low = Math.max(firstNormalEpoch, currentEpoch - 400);
+      let high = currentEpoch - 1;
+      let startEpoch = low;
+
+      while (low <= high) {
+        const mid = Math.floor((low + high) / 2);
+        const t = await getEpochBoundaryTime(mid);
+        if (!t) {
+          low = mid + 1;
+          continue;
+        }
+        if (t < startTs) {
+          low = mid + 1;
+        } else {
+          startEpoch = mid;
+          high = mid - 1;
+        }
+      }
+
+      // Binary search for endEpoch where boundaryTime <= endTs
+      low = startEpoch;
+      high = currentEpoch - 1;
+      let endEpoch = high;
+
+      while (low <= high) {
+        const mid = Math.floor((low + high) / 2);
+        const t = await getEpochBoundaryTime(mid);
+        if (!t) {
+          high = mid - 1;
+          continue;
+        }
+        if (t <= endTs) {
+          endEpoch = mid;
+          low = mid + 1;
+        } else {
+          high = mid - 1;
+        }
+      }
+
+      const epochs = [];
+      for (let e = endEpoch; e >= startEpoch; e--) {
+        epochs.push(e);
+      }
+      return epochs;
+    }
+
+    // Fetch Jito MEV Tip Distribution accounts for this votePubkey (if Custom RPC supports secondary index or via Jito API)
+    async function fetchJitoMevByEpoch(votePubkey, epochs) {
+      const mevMap = new Map();
+      // Try Jito Kobe public validator API first (fast, no RPC scan needed)
+      try {
+        const res = await fetch(`https://kobe.mainnet.jito.network/api/v1/validators/${votePubkey}`);
+        if (res.ok) {
+          const data = await res.json();
+          const list = Array.isArray(data) ? data : (data.rewards || data.epochs || []);
+          for (const item of list) {
+            const ep = Number(item.epoch);
+            // mev_rewards or total_mev_lamports from Jito API
+            const lamports = Number(item.mev_rewards ?? item.total_mev_lamports ?? item.validator_mev_rewards ?? 0);
+            if (!isNaN(ep)) mevMap.set(ep, lamports);
+          }
+          if (mevMap.size > 0) return { mevMap, source: "Jito Kobe API" };
+        }
+      } catch {
+        // Fallback if blocked
+      }
+
+      // Fallback: Try getProgramAccounts on Jito TipDistributionProgram filtered by validator vote account (offset 8)
+      try {
+        const accounts = await solanaRpcCall("getProgramAccounts", [
+          JITO_TIP_DISTRIBUTION_PROGRAM,
+          {
+            encoding: "base64",
+            filters: [
+              { memcmp: { offset: 8, bytes: votePubkey } }
+            ]
+          }
+        ]);
+        if (Array.isArray(accounts)) {
+          for (const acc of accounts) {
+            // Account lamports minus rent-exempt reserve (~0.00117 SOL) represents collected tips
+            const raw = acc.account?.lamports || 0;
+            const netTips = Math.max(0, raw - 1170000);
+            // Decode epoch u64 little-endian at byte offset 72 in TipDistributionAccount
+            const b64 = acc.account?.data?.[0];
+            if (b64) {
+              const bin = atob(b64);
+              if (bin.length >= 80) {
+                let ep = 0;
+                for (let i = 0; i < 6; i++) {
+                  ep += bin.charCodeAt(72 + i) * Math.pow(256, i);
+                }
+                mevMap.set(ep, netTips);
+              }
+            }
+          }
+          return { mevMap, source: "Jito On-Chain PDA" };
+        }
+      } catch {
+        // Public RPC blocked scan
+      }
+
+      return { mevMap, source: "Unavailable" };
+    }
+
+    // Estimate / sample actual Priority Fees earned by Validator Identity in an epoch from produced leader blocks
+    async function fetchPriorityFeesForEpochs(nodePubkey, epochRows, firstNormalEpoch, firstNormalSlot, slotsPerEpoch) {
+      if (!nodePubkey || epochRows.length === 0) return;
+
+      // Sample up to 12 most recent epochs in the window to keep RPC calls fast
+      const sampleEpochs = epochRows.slice(0, 12);
+
+      await Promise.all(
+        sampleEpochs.map(async (row) => {
+          try {
+            const startSlot = firstNormalSlot + (row.epoch - firstNormalEpoch) * slotsPerEpoch;
+            const endSlot = startSlot + slotsPerEpoch - 1;
+
+            // Check confirmed blocks produced by this validator identity in a 2,000-slot window of that epoch
+            const midSlot = startSlot + Math.floor(slotsPerEpoch / 2);
+            const blocks = await solanaRpcCall("getBlocks", [midSlot, midSlot + 1500]).catch(() => []);
+            if (!Array.isArray(blocks) || blocks.length === 0) return;
+
+            // Inspect up to 3 blocks in that window to check leader & priority fee yield per block
+            let leaderBlocksFound = 0;
+            let totalPriorityLamportsSampled = 0;
+
+            for (const slot of blocks.slice(0, 15)) {
+              const blk = await solanaRpcCall("getBlock", [
+                slot,
+                { encoding: "json", transactionDetails: "accounts", rewards: true, maxSupportedTransactionVersion: 0 }
+              ]).catch(() => null);
+
+              if (!blk || !Array.isArray(blk.rewards)) continue;
+              const feeReward = blk.rewards.find(r => r.rewardType === "Fee" && r.pubkey === nodePubkey);
+              if (feeReward) {
+                leaderBlocksFound++;
+                // Under SIMD-0096, 50% of base fee is burned and 100% of priority fees go to leader
+                const txCount = blk.transactions?.length || 1;
+                const estBaseShare = txCount * 2500;
+                const priorityPart = Math.max(0, (feeReward.lamports || 0) - estBaseShare);
+                totalPriorityLamportsSampled += priorityPart;
+                if (leaderBlocksFound >= 2) break;
+              }
+            }
+
+            if (leaderBlocksFound > 0) {
+              // Scale sampled per-block priority fee across estimated leader slots in epoch
+              const avgPriorityPerBlock = totalPriorityLamportsSampled / leaderBlocksFound;
+              const estLeaderBlocksInEpoch = Math.max(1, row.estLeaderSlots || 4);
+              row.priorityFeeLamports = Math.round(avgPriorityPerBlock * estLeaderBlocksInEpoch);
+              row.prioritySource = "On-Chain Block Sample";
+            }
+          } catch {
+            // Leave at 0 if unavailable
+          }
+        })
+      );
+    }
+
+    // EXCEL EXPORT WITH 3 SEPARATE REWARD COLUMNS + DELEGATORS TAB
     function downloadStakingExcel() {
       if (!currentExportData || currentExportData.type !== "staking") return;
       const {
         targetPubkey, accountRole, validatorInfo, epochRows, delegators,
-        totalRewardLamports, avgPerEpochLamports, estPerDayLamports, dateWindowLabel
+        totals, dateWindowLabel
       } = currentExportData;
 
       const wb = XLSX.utils.book_new();
 
-      // Sheet 1: Staking Summary
+      // Sheet 1: Summary
       const summary = [
         { Metric: "Searched Pubkey", Value: targetPubkey },
         { Metric: "Account Type", Value: accountRole },
         { Metric: "Report Generated (UTC)", Value: nowUTC() },
-        { Metric: "Reward Window", Value: dateWindowLabel },
+        { Metric: "Date Filter Window (UTC)", Value: dateWindowLabel },
         { Metric: "Validator Vote Account", Value: validatorInfo?.votePubkey || "N/A" },
         { Metric: "Validator Node Identity", Value: validatorInfo?.nodePubkey || "N/A" },
         { Metric: "Validator Status", Value: validatorInfo?.status || "N/A" },
-        { Metric: "Total Activated Stake (SOL)", Value: validatorInfo ? lamportsToSolNum(validatorInfo.activatedStake) : "N/A" },
+        { Metric: "Total Active Stake (SOL)", Value: validatorInfo ? lamportsToSolNum(validatorInfo.activatedStake) : "N/A" },
         { Metric: "Commission (%)", Value: validatorInfo ? validatorInfo.commission : "N/A" },
-        { Metric: "Total Delegators Found", Value: delegators ? delegators.length : "Requires Custom RPC" },
-        { Metric: "Total Staking Reward in Window (SOL)", Value: lamportsToSolNum(totalRewardLamports) },
-        { Metric: "Average Reward Per Epoch (SOL)", Value: lamportsToSolNum(avgPerEpochLamports) },
-        { Metric: "Estimated Reward Per Day (SOL)", Value: lamportsToSolNum(estPerDayLamports) }
+        { Metric: "Total Active Delegators", Value: delegators ? delegators.length : "Requires Custom RPC" },
+        { Metric: "Total Inflation Reward (SOL)", Value: lamportsToSolNum(totals.inflation) },
+        { Metric: "Total MEV Reward (SOL)", Value: lamportsToSolNum(totals.mev) },
+        { Metric: "Total Priority Fees (SOL)", Value: lamportsToSolNum(totals.priority) },
+        { Metric: "Grand Total Rewards (SOL)", Value: lamportsToSolNum(totals.combined) },
+        { Metric: "Average Total Reward / Epoch (SOL)", Value: lamportsToSolNum(totals.avgPerEpoch) },
+        { Metric: "Estimated Total Reward / Day (SOL)", Value: lamportsToSolNum(totals.perDay) }
       ];
       XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet(summary), "Staking_Summary");
 
-      // Sheet 2: Epoch & Daily Rewards
-      const rewardSheetRows = epochRows.map(r => ({
-        Epoch: r.epoch,
-        Reward_Date_UTC: r.rewardDateUTC,
-        Epoch_Duration_Days: r.durationDays,
-        Reward_Earned_SOL: lamportsToSolNum(r.amountLamports),
-        Reward_Earned_Lamports: r.amountLamports,
-        Pro_Rata_Daily_SOL: lamportsToSolNum(r.dailyLamports),
-        Post_Balance_SOL: lamportsToSolNum(r.postBalance),
-        Commission_Pct: r.commission ?? "N/A",
-        Effective_Slot: r.effectiveSlot
-      }));
-      XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet(rewardSheetRows), "Epoch_&_Daily_Rewards");
+      // Sheet 2: Epoch Breakdown (Separate Inflation, MEV, Priority Fees columns)
+      const rewardSheetRows = epochRows.map(r => {
+        const combined = r.inflationLamports + r.mevLamports + r.priorityFeeLamports;
+        const dailyCombined = r.durationDays > 0 ? Math.round(combined / r.durationDays) : 0;
+        return {
+          Epoch: r.epoch,
+          Reward_Date_UTC: r.rewardDateUTC,
+          Epoch_Duration_Days: r.durationDays,
+          Inflation_Reward_SOL: lamportsToSolNum(r.inflationLamports),
+          MEV_Reward_SOL: lamportsToSolNum(r.mevLamports),
+          Priority_Fees_SOL: lamportsToSolNum(r.priorityFeeLamports),
+          Total_Epoch_Reward_SOL: lamportsToSolNum(combined),
+          Est_Daily_Reward_SOL: lamportsToSolNum(dailyCombined),
+          Commission_Pct: r.commission ?? "N/A",
+          Effective_Slot: r.effectiveSlot
+        };
+      });
+      XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet(rewardSheetRows), "Epoch_Rewards_Breakdown");
 
-      // Sheet 3: Delegators
+      // Sheet 3: Full Delegators List
       if (delegators && delegators.length > 0) {
+        const totalDelegated = delegators.reduce((s, d) => s + d.stakeLamports, 0);
         const delRows = delegators.map((d, i) => ({
           Rank: i + 1,
           Stake_Account: d.stakeAccount,
           Staker_Authority: d.staker,
           Withdrawer_Authority: d.withdrawer,
           Delegated_Stake_SOL: lamportsToSolNum(d.stakeLamports),
+          Share_of_Validator_Pct: totalDelegated > 0 ? Number(((d.stakeLamports / totalDelegated) * 100).toFixed(4)) : 0,
           Activation_Epoch: d.activationEpoch,
           Deactivation_Epoch: d.deactivationEpoch
         }));
-        XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet(delRows), "Delegators");
+        XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet(delRows), "Delegators_List");
       }
 
-      XLSX.writeFile(wb, `SOL_Staking_${targetPubkey.slice(0, 10)}.xlsx`);
+      XLSX.writeFile(wb, `SOL_Validator_Rewards_${targetPubkey.slice(0, 10)}.xlsx`);
+    }
+
+    // Filter delegators table in UI
+    function filterDelegatorsTable() {
+      const q = (document.getElementById("delegatorSearchInput")?.value || "").trim().toLowerCase();
+      if (!currentExportData || !currentExportData.delegators) return;
+      renderDelegatorsList(currentExportData.delegators, q);
+    }
+
+    function renderDelegatorsList(delegators, filterQuery = "") {
+      const container = document.getElementById("delegatorsTableBody");
+      if (!container) return;
+
+      const filtered = filterQuery
+        ? delegators.filter(d =>
+            d.stakeAccount.toLowerCase().includes(filterQuery) ||
+            d.staker.toLowerCase().includes(filterQuery) ||
+            d.withdrawer.toLowerCase().includes(filterQuery)
+          )
+        : delegators;
+
+      const totalStake = delegators.reduce((s, d) => s + d.stakeLamports, 0);
+
+      if (filtered.length === 0) {
+        container.innerHTML = `<tr><td colspan="5" class="py-4 text-center text-xs text-gray-400">No delegators match "${filterQuery}".</td></tr>`;
+        return;
+      }
+
+      container.innerHTML = filtered.slice(0, 100).map((d, idx) => {
+        const sharePct = totalStake > 0 ? ((d.stakeLamports / totalStake) * 100).toFixed(2) : "0.00";
+        return `
+          <tr class="border-b border-gray-800/70 hover:bg-gray-800/30">
+            <td class="py-2.5 px-3 text-xs text-gray-500 mono">#${idx + 1}</td>
+            <td class="py-2.5 px-3">
+              <button onclick="quickFill('${d.stakeAccount}', 'staking')" class="mono text-xs text-sky-400 hover:underline cursor-pointer">${shortHash(d.stakeAccount)}</button>
+            </td>
+            <td class="py-2.5 px-3 mono text-xs text-gray-300">${shortHash(d.staker)}</td>
+            <td class="py-2.5 px-3 mono text-xs text-gray-400">#${d.activationEpoch}</td>
+            <td class="py-2.5 px-3 text-right mono text-xs font-semibold text-white">
+              ${formatSOL(d.stakeLamports, 2)} <span class="text-[11px] text-gray-500">(${sharePct}%)</span>
+            </td>
+          </tr>
+        `;
+      }).join("");
     }
 
     // MAIN SEARCH ROUTER
@@ -382,13 +639,11 @@
         return;
       }
 
-      // If user explicitly picked Staking Mode, inspect Validator / Stake Account directly
       if (searchMode === "staking") {
         await fetchValidatorOrStakeAnalytics(query);
         return;
       }
 
-      // Auto-Detect: Check if the address is a Vote Account, Stake Account, or Validator Identity
       showStatus("Inspecting account type on Solana Mainnet...");
       try {
         const accInfo = await solanaRpcCall("getAccountInfo", [query, { encoding: "jsonParsed" }]);
@@ -399,7 +654,6 @@
           return;
         }
 
-        // Check if query is a Validator Node Identity Pubkey in getVoteAccounts
         const voteAccounts = await solanaRpcCall("getVoteAccounts", []).catch(() => null);
         if (voteAccounts) {
           const allValidators = [...(voteAccounts.current || []), ...(voteAccounts.delinquent || [])];
@@ -410,22 +664,31 @@
           }
         }
 
-        // Otherwise standard wallet address
         await fetchSolanaAddress(query);
       } catch (err) {
         showStatus(err.message, true);
       }
     }
 
-    // VALIDATOR & STAKING REWARD ANALYTICS ENGINE
+    // VALIDATOR & STAKING REWARDS ENGINE (INFLATION + MEV + PRIORITY FEES + DELEGATORS)
     async function fetchValidatorOrStakeAnalytics(pubkey, preloadedAccount = null) {
-      showStatus("Fetching validator stake, delegators & epoch inflation rewards...");
+      showStatus("Resolving epoch boundaries for your UTC date range...");
       try {
-        const [accRes, voteAccounts, epochInfo, epochSchedule] = await Promise.all([
+        const startDateStr = document.getElementById("startDateUtc").value;
+        const endDateStr = document.getElementById("endDateUtc").value;
+        const startTs = Math.floor(new Date(startDateStr + "T00:00:00Z").getTime() / 1000);
+        const endTs = Math.floor(new Date(endDateStr + "T23:59:59Z").getTime() / 1000);
+
+        if (isNaN(startTs) || isNaN(endTs) || startTs > endTs) {
+          throw new Error("Please select a valid From Date and To Date (UTC).");
+        }
+
+        const [accRes, voteAccounts, epochInfo, epochSchedule, supplyRes] = await Promise.all([
           preloadedAccount ? Promise.resolve({ value: preloadedAccount }) : solanaRpcCall("getAccountInfo", [pubkey, { encoding: "jsonParsed" }]),
           solanaRpcCall("getVoteAccounts", []),
           solanaRpcCall("getEpochInfo", []),
-          solanaRpcCall("getEpochSchedule", [])
+          solanaRpcCall("getEpochSchedule", []),
+          solanaRpcCall("getSupply", [{ excludeNonCirculatingAccountsList: true }]).catch(() => null)
         ]);
 
         const owner = accRes?.value?.owner;
@@ -437,7 +700,6 @@
         let validatorInfo = null;
         let stakeAccountDetail = null;
 
-        // Case A: Stake Account
         if (owner === STAKE_PROGRAM_ID) {
           accountRole = "Delegated Stake Account";
           const delegation = parsedData?.info?.stake?.delegation;
@@ -461,69 +723,53 @@
             }
           }
         } else {
-          // Case B: Validator Vote Account or Identity Pubkey
           const matched = allValidators.find(v => v.votePubkey === pubkey || v.nodePubkey === pubkey);
           if (matched) {
             targetRewardPubkey = matched.votePubkey;
             const isCurrent = (voteAccounts.current || []).some(x => x.votePubkey === matched.votePubkey);
             validatorInfo = { ...matched, status: isCurrent ? "Active (Current)" : "Delinquent" };
           } else {
-            showStatus("Address is neither an active/delinquent Validator Vote Account nor a Stake Account. Switching to Wallet view...");
+            showStatus("Address is not a Validator Vote Account or Stake Account. Switching to Wallet view...");
             await fetchSolanaAddress(pubkey);
             return;
           }
         }
 
-        // Determine Epochs to query based on Preset or Custom UTC Dates
+        // Binary search exact epochs matching From Date -> To Date (UTC)
         const currentEpoch = epochInfo.epoch;
+        const firstNormalEpoch = epochSchedule.firstNormalEpoch || 0;
+        const firstNormalSlot = epochSchedule.firstNormalSlot || 0;
         const slotsPerEpoch = epochSchedule.slotsPerEpoch || 432000;
-        const preset = document.getElementById("rewardPreset").value;
-        const startDateStr = document.getElementById("startDateUtc").value;
-        const endDateStr = document.getElementById("endDateUtc").value;
 
-        let epochsToFetch = [];
-        let dateWindowLabel = "";
-
-        if (preset !== "custom") {
-          const count = Number(preset);
-          for (let e = currentEpoch - 1; e >= Math.max(0, currentEpoch - count); e--) {
-            epochsToFetch.push(e);
-          }
-          dateWindowLabel = `Last ${count} Completed Epochs (Epochs ${epochsToFetch[epochsToFetch.length - 1]} – ${epochsToFetch[0]})`;
-        } else {
-          // Estimate epoch range from custom UTC dates
-          const startTs = Math.floor(new Date(startDateStr + "T00:00:00Z").getTime() / 1000);
-          const endTs = Math.floor(new Date(endDateStr + "T23:59:59Z").getTime() / 1000);
-          const nowTs = Math.floor(Date.now() / 1000);
-
-          if (isNaN(startTs) || isNaN(endTs) || startTs > endTs) {
-            throw new Error("Please select a valid From and To UTC date range.");
-          }
-
-          // ~2.15 days (185,760s) per epoch approximation with buffer
-          const estEpochsBackStart = Math.min(80, Math.ceil((nowTs - startTs) / 172800) + 2);
-          const estEpochsBackEnd = Math.max(1, Math.floor((nowTs - endTs) / 216000) - 1);
-
-          for (let e = currentEpoch - estEpochsBackEnd; e >= Math.max(0, currentEpoch - estEpochsBackStart); e--) {
-            epochsToFetch.push(e);
-          }
-          epochsToFetch = epochsToFetch.slice(0, 35); // Cap at 35 epochs per search to avoid RPC timeouts
-          dateWindowLabel = `${startDateStr} UTC to ${endDateStr} UTC`;
-        }
-
-        showStatus(`Fetching inflation rewards across ${epochsToFetch.length} epochs & resolving UTC timestamps...`);
-
-        // Query getInflationReward for each epoch in parallel batches
-        const rewardResults = await Promise.all(
-          epochsToFetch.map(ep =>
-            solanaRpcCall("getInflationReward", [[targetRewardPubkey], { epoch: ep }])
-              .then(res => ({ epoch: ep, data: res?.[0] || null }))
-              .catch(() => ({ epoch: ep, data: null }))
-          )
+        let epochsToFetch = await findEpochsForDateRange(
+          startTs, endTs, currentEpoch, firstNormalEpoch, firstNormalSlot, slotsPerEpoch
         );
 
-        // Resolve exact UTC blockTime for each epoch's effectiveSlot
+        // Cap at 45 epochs per single browser batch so RPC stays snappy
+        if (epochsToFetch.length > 45) {
+          epochsToFetch = epochsToFetch.slice(0, 45);
+        }
+
+        const dateWindowLabel = `${startDateStr} UTC to ${endDateStr} UTC`;
+        showStatus(`Fetching Inflation, MEV & Priority Fee rewards across ${epochsToFetch.length} epochs...`);
+
+        // 1. Fetch Inflation Rewards + Jito MEV Rewards in parallel
+        const [rewardResults, mevData] = await Promise.all([
+          Promise.all(
+            epochsToFetch.map(ep =>
+              solanaRpcCall("getInflationReward", [[targetRewardPubkey], { epoch: ep }])
+                .then(res => ({ epoch: ep, data: res?.[0] || null }))
+                .catch(() => ({ epoch: ep, data: null }))
+            )
+          ),
+          validatorInfo
+            ? fetchJitoMevByEpoch(validatorInfo.votePubkey, epochsToFetch)
+            : Promise.resolve({ mevMap: new Map(), source: "N/A" })
+        ]);
+
         const validRewards = rewardResults.filter(r => r.data !== null);
+
+        // 2. Resolve exact UTC blockTime for each epoch's effectiveSlot
         const slotTimes = await Promise.all(
           validRewards.map(r =>
             solanaRpcCall("getBlockTime", [r.data.effectiveSlot])
@@ -533,52 +779,66 @@
         );
         const slotTimeMap = new Map(slotTimes.map(s => [s.epoch, s.ts]));
 
-        // Filter by custom date if selected & calculate per-epoch + pro-rata daily rewards
-        const startTsFilter = preset === "custom" ? Math.floor(new Date(startDateStr + "T00:00:00Z").getTime() / 1000) : 0;
-        const endTsFilter = preset === "custom" ? Math.floor(new Date(endDateStr + "T23:59:59Z").getTime() / 1000) : Infinity;
+        // Estimate validator's leader slots per epoch based on stake weight
+        const totalClusterStake = allValidators.reduce((s, v) => s + (v.activatedStake || 0), 0);
+        const stakeShare = (validatorInfo && totalClusterStake > 0)
+          ? (validatorInfo.activatedStake / totalClusterStake)
+          : 0;
+        const estLeaderSlots = Math.max(1, Math.round(slotsPerEpoch * stakeShare));
 
         const epochRows = [];
         for (let i = 0; i < validRewards.length; i++) {
           const item = validRewards[i];
           const ts = slotTimeMap.get(item.epoch);
 
-          if (preset === "custom" && ts) {
-            if (ts < startTsFilter || ts > endTsFilter) continue;
-          }
+          if (ts && (ts < startTs || ts > endTs)) continue;
 
-          // Calculate epoch duration from adjacent epoch timestamp if available, else default 2.15 days
           const prevItem = validRewards[i + 1];
           const prevTs = prevItem ? slotTimeMap.get(prevItem.epoch) : null;
-          let durationDays = 2.15;
+          let durationDays = 1.0; // Post-Oct 2026 200ms slots = ~1 day per epoch
           if (ts && prevTs && ts > prevTs) {
             durationDays = Number(((ts - prevTs) / 86400).toFixed(2));
           }
 
-          const amountLamports = item.data.amount || 0;
-          const dailyLamports = durationDays > 0 ? Math.round(amountLamports / durationDays) : 0;
+          const inflationLamports = item.data.amount || 0;
+          const mevLamports = mevData.mevMap.get(item.epoch) || 0;
 
           epochRows.push({
             epoch: item.epoch,
-            rewardDateUTC: ts ? formatUTC(ts) : `Epoch #${item.epoch} Boundary`,
+            rewardDateUTC: ts ? formatUTC(ts) : `Epoch #${item.epoch}`,
             durationDays,
-            amountLamports,
-            dailyLamports,
+            inflationLamports,
+            mevLamports,
+            priorityFeeLamports: 0,
+            estLeaderSlots,
             postBalance: item.data.postBalance || 0,
             commission: item.data.commission,
             effectiveSlot: item.data.effectiveSlot
           });
         }
 
-        const totalRewardLamports = epochRows.reduce((acc, r) => acc + r.amountLamports, 0);
-        const avgPerEpochLamports = epochRows.length > 0 ? Math.round(totalRewardLamports / epochRows.length) : 0;
-        const totalDays = epochRows.reduce((acc, r) => acc + r.durationDays, 0);
-        const estPerDayLamports = totalDays > 0 ? Math.round(totalRewardLamports / totalDays) : 0;
+        // 3. Populate Priority Fees from leader block production if Validator Identity is known
+        if (validatorInfo?.nodePubkey && epochRows.length > 0) {
+          showStatus("Sampling leader blocks for Priority Fee rewards...");
+          await fetchPriorityFeesForEpochs(
+            validatorInfo.nodePubkey, epochRows, firstNormalEpoch, firstNormalSlot, slotsPerEpoch
+          );
+        }
 
-        // Fetch Delegators if this is a Validator Vote Account
+        // Calculate totals across all 3 reward columns
+        const totalInflation = epochRows.reduce((s, r) => s + r.inflationLamports, 0);
+        const totalMev = epochRows.reduce((s, r) => s + r.mevLamports, 0);
+        const totalPriority = epochRows.reduce((s, r) => s + r.priorityFeeLamports, 0);
+        const totalCombined = totalInflation + totalMev + totalPriority;
+        const avgPerEpoch = epochRows.length > 0 ? Math.round(totalCombined / epochRows.length) : 0;
+        const totalDays = epochRows.reduce((s, r) => s + r.durationDays, 0);
+        const perDay = totalDays > 0 ? Math.round(totalCombined / totalDays) : 0;
+
+        // 4. Fetch Delegators List
         let delegators = null;
         let delegatorNote = "";
         if (validatorInfo) {
-          showStatus("Scanning Stake Program for active delegators...");
+          showStatus("Scanning Stake Program for active delegators list...");
           try {
             const rawStakeAccounts = await solanaRpcCall("getProgramAccounts", [
               STAKE_PROGRAM_ID,
@@ -589,7 +849,7 @@
                   { memcmp: { offset: 124, bytes: validatorInfo.votePubkey } }
                 ]
               }
-            ], true);
+            ]);
 
             delegators = (rawStakeAccounts || []).map(acc => {
               const info = acc.account?.data?.parsed?.info || {};
@@ -603,8 +863,8 @@
                 deactivationEpoch: del.deactivationEpoch || "N/A"
               };
             }).sort((a, b) => b.stakeLamports - a.stakeLamports);
-          } catch (delErr) {
-            delegatorNote = "Public RPC blocked full Stake Program scan. Paste a free QuickNode or Helius URL in ⚙ Custom RPC Endpoint above to load exact delegator count.";
+          } catch {
+            delegatorNote = "Public RPC blocked full Stake Program scan. Paste a free QuickNode or Helius Mainnet RPC URL in ⚙ Custom RPC Endpoint above to load the full delegators table.";
           }
         }
 
@@ -615,61 +875,93 @@
           validatorInfo,
           epochRows,
           delegators,
-          totalRewardLamports,
-          avgPerEpochLamports,
-          estPerDayLamports,
+          totals: {
+            inflation: totalInflation,
+            mev: totalMev,
+            priority: totalPriority,
+            combined: totalCombined,
+            avgPerEpoch,
+            perDay
+          },
           dateWindowLabel
         };
 
-        // Render Rewards Table HTML
-        const rewardsHtml = epochRows.length === 0
-          ? `<p class="text-sm text-gray-400">No inflation rewards found in the selected UTC date window.</p>`
-          : epochRows.map(r => `
-              <div class="p-3.5 rounded-xl bg-[#090b10] border border-gray-800 flex flex-col sm:flex-row sm:items-center justify-between gap-2">
-                <div>
-                  <div class="flex items-center gap-2">
-                    <span class="px-2 py-0.5 rounded bg-purple-500/15 text-purple-300 mono text-xs font-semibold">Epoch #${r.epoch}</span>
-                    <span class="mono text-xs text-gray-300">${r.rewardDateUTC}</span>
-                  </div>
-                  <p class="text-[11px] text-gray-500 mt-1">
-                    Duration: ~${r.durationDays} days • Effective Slot: #${r.effectiveSlot.toLocaleString()}
-                    ${r.commission !== null && r.commission !== undefined ? ` • Commission: ${r.commission}%` : ""}
-                  </p>
-                </div>
-                <div class="text-left sm:text-right">
-                  <p class="mono text-sm font-bold text-[#14F195]">+${formatSOL(r.amountLamports, 6)}</p>
-                  <p class="mono text-[11px] text-amber-400">~${formatSOL(r.dailyLamports, 6)} / day</p>
-                </div>
-              </div>
-            `).join("");
+        // Render 3-Column Epoch Rewards Table
+        const rewardsTableHtml = epochRows.length === 0
+          ? `<p class="text-sm text-gray-400 py-3">No epoch rewards found inside ${dateWindowLabel}. Try widening the From/To UTC dates.</p>`
+          : `
+            <div class="overflow-x-auto rounded-xl border border-gray-800">
+              <table class="w-full text-left border-collapse">
+                <thead>
+                  <tr class="bg-[#090b10] border-b border-gray-800 text-[11px] uppercase tracking-wider text-gray-400">
+                    <th class="py-3 px-3">Epoch</th>
+                    <th class="py-3 px-3">Reward Date (UTC)</th>
+                    <th class="py-3 px-3 text-right text-[#14F195]">Inflation Reward</th>
+                    <th class="py-3 px-3 text-right text-purple-300">MEV Reward</th>
+                    <th class="py-3 px-3 text-right text-sky-400">Priority Fees</th>
+                    <th class="py-3 px-3 text-right text-amber-400">Total Reward</th>
+                    <th class="py-3 px-3 text-right">Per Day (Est.)</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  ${epochRows.map(r => {
+                    const rowTotal = r.inflationLamports + r.mevLamports + r.priorityFeeLamports;
+                    const rowDaily = r.durationDays > 0 ? Math.round(rowTotal / r.durationDays) : 0;
+                    return `
+                      <tr class="border-b border-gray-800/70 hover:bg-gray-800/30">
+                        <td class="py-2.5 px-3 mono text-xs font-semibold text-white">#${r.epoch}</td>
+                        <td class="py-2.5 px-3 mono text-xs text-gray-300">${r.rewardDateUTC}</td>
+                        <td class="py-2.5 px-3 text-right mono text-xs text-[#14F195]">${formatSOL(r.inflationLamports, 5)}</td>
+                        <td class="py-2.5 px-3 text-right mono text-xs text-purple-300">${formatSOL(r.mevLamports, 5)}</td>
+                        <td class="py-2.5 px-3 text-right mono text-xs text-sky-400">${formatSOL(r.priorityFeeLamports, 5)}</td>
+                        <td class="py-2.5 px-3 text-right mono text-xs font-bold text-amber-400">${formatSOL(rowTotal, 5)}</td>
+                        <td class="py-2.5 px-3 text-right mono text-xs text-gray-300">${formatSOL(rowDaily, 5)}</td>
+                      </tr>
+                    `;
+                  }).join("")}
+                </tbody>
+              </table>
+            </div>
+          `;
 
-        // Render Top Delegators HTML
+        // Render Delegators Section
         let delegatorsSectionHtml = "";
         if (validatorInfo) {
           if (delegators) {
-            const topRows = delegators.slice(0, 20).map((d, i) => `
-              <div class="p-3 rounded-lg bg-[#090b10] border border-gray-800 flex flex-col sm:flex-row sm:items-center justify-between gap-2">
-                <div class="min-w-0">
-                  <span class="text-xs text-gray-500 mr-2">#${i + 1}</span>
-                  <button onclick="quickFill('${d.stakeAccount}', 'staking')" class="mono text-xs text-sky-400 hover:underline break-all cursor-pointer">${d.stakeAccount}</button>
-                  <p class="text-[11px] text-gray-500 mono mt-0.5">Staker Authority: ${shortHash(d.staker)} • Activated Epoch #${d.activationEpoch}</p>
-                </div>
-                <span class="mono text-xs font-semibold text-white shrink-0">${formatSOL(d.stakeLamports, 2)}</span>
-              </div>
-            `).join("");
-
             delegatorsSectionHtml = `
-              <div class="mt-6">
-                <h3 class="text-sm font-semibold text-gray-300 mb-3">
-                  Top Delegators (${delegators.length.toLocaleString()} Total Stake Accounts Delegated)
-                </h3>
-                <div class="space-y-2">${topRows || '<p class="text-xs text-gray-400">No active delegators found.</p>'}</div>
+              <div class="mt-8">
+                <div class="flex flex-wrap items-center justify-between gap-2 mb-3">
+                  <h3 class="text-sm font-semibold text-gray-300">
+                    Delegators List (${delegators.length.toLocaleString()} Active Stake Accounts)
+                  </h3>
+                  <input
+                    id="delegatorSearchInput"
+                    type="text"
+                    oninput="filterDelegatorsTable()"
+                    placeholder="Filter by Stake Account or Staker Pubkey..."
+                    class="bg-[#090b10] border border-gray-700 rounded-lg px-3 py-1.5 text-xs mono text-white w-full sm:w-72 focus:border-purple-500 focus:outline-none"
+                  />
+                </div>
+                <div class="overflow-x-auto rounded-xl border border-gray-800 max-h-96 overflow-y-auto">
+                  <table class="w-full text-left border-collapse">
+                    <thead class="sticky top-0 bg-[#090b10] border-b border-gray-800 text-[11px] uppercase tracking-wider text-gray-400">
+                      <tr>
+                        <th class="py-2.5 px-3">Rank</th>
+                        <th class="py-2.5 px-3">Stake Account</th>
+                        <th class="py-2.5 px-3">Staker Authority</th>
+                        <th class="py-2.5 px-3">Activated</th>
+                        <th class="py-2.5 px-3 text-right">Delegated Stake</th>
+                      </tr>
+                    </thead>
+                    <tbody id="delegatorsTableBody"></tbody>
+                  </table>
+                </div>
               </div>
             `;
           } else if (delegatorNote) {
             delegatorsSectionHtml = `
               <div class="mt-6 p-4 rounded-xl bg-amber-500/10 border border-amber-500/30 text-xs text-amber-300">
-                <strong>Delegator Count Unavailable on Public RPC:</strong> ${delegatorNote}
+                <strong>Delegators List Unavailable on Public RPC:</strong> ${delegatorNote}
               </div>
             `;
           }
@@ -692,54 +984,70 @@
                   </span>
                 ` : ""}
                 <button onclick="downloadStakingExcel()" class="px-3.5 py-1.5 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-gray-950 font-semibold text-xs transition cursor-pointer">
-                  ⬇ Export Staking Report (.xlsx)
+                  ⬇ Export Excel (.xlsx)
                 </button>
               </div>
             </div>
 
-            <!-- Validator & Delegator Overview Cards -->
-            <div class="grid grid-cols-2 sm:grid-cols-4 gap-4 my-5">
-              <div class="p-3.5 rounded-xl bg-[#090b10] border border-gray-800">
-                <p class="text-xs text-gray-400">${stakeAccountDetail ? 'Delegated Stake' : 'Total Active Stake'}</p>
-                <p class="mono text-sm font-bold text-[#14F195] mt-1">
+            <!-- 6 Summary Metric Cards (Stake, Delegators, Inflation, MEV, Priority Fees, Daily) -->
+            <div class="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-3 my-5">
+              <div class="p-3 rounded-xl bg-[#090b10] border border-gray-800">
+                <p class="text-[11px] text-gray-400">${stakeAccountDetail ? 'Delegated Stake' : 'Active Stake'}</p>
+                <p class="mono text-xs sm:text-sm font-bold text-white mt-1">
                   ${stakeAccountDetail ? formatSOL(stakeAccountDetail.delegatedStake, 2) : formatSOL(validatorInfo?.activatedStake || 0, 2)}
                 </p>
-                <p class="text-[11px] text-gray-500 mt-0.5">Commission: ${validatorInfo ? validatorInfo.commission + '%' : 'N/A'}</p>
+                <p class="text-[10px] text-gray-500 mt-0.5">Comm: ${validatorInfo ? validatorInfo.commission + '%' : 'N/A'}</p>
               </div>
 
-              <div class="p-3.5 rounded-xl bg-[#090b10] border border-gray-800">
-                <p class="text-xs text-gray-400">Active Delegators</p>
-                <p class="mono text-sm font-bold text-purple-300 mt-1">
-                  ${delegators ? delegators.length.toLocaleString() : (stakeAccountDetail ? '1 (Single Stake)' : 'Use Custom RPC')}
+              <div class="p-3 rounded-xl bg-[#090b10] border border-gray-800">
+                <p class="text-[11px] text-gray-400">Active Delegators</p>
+                <p class="mono text-xs sm:text-sm font-bold text-purple-300 mt-1">
+                  ${delegators ? delegators.length.toLocaleString() : (stakeAccountDetail ? '1' : 'Custom RPC')}
                 </p>
-                <p class="text-[11px] text-gray-500 mt-0.5">${delegators ? 'Stake accounts' : 'Stake Program scan'}</p>
+                <p class="text-[10px] text-gray-500 mt-0.5">Stake accounts</p>
               </div>
 
-              <div class="p-3.5 rounded-xl bg-[#090b10] border border-gray-800">
-                <p class="text-xs text-gray-400">Reward Per Epoch (Avg)</p>
-                <p class="mono text-sm font-bold text-white mt-1">${formatSOL(avgPerEpochLamports, 5)}</p>
-                <p class="text-[11px] text-gray-500 mt-0.5">Across ${epochRows.length} epochs</p>
+              <div class="p-3 rounded-xl bg-[#090b10] border border-gray-800">
+                <p class="text-[11px] text-gray-400">Inflation Reward</p>
+                <p class="mono text-xs sm:text-sm font-bold text-[#14F195] mt-1">${formatSOL(totalInflation, 4)}</p>
+                <p class="text-[10px] text-gray-500 mt-0.5">${epochRows.length} epochs</p>
               </div>
 
-              <div class="p-3.5 rounded-xl bg-[#090b10] border border-gray-800">
-                <p class="text-xs text-gray-400">Estimated Reward / Day</p>
-                <p class="mono text-sm font-bold text-amber-400 mt-1">${formatSOL(estPerDayLamports, 5)}</p>
-                <p class="text-[11px] text-gray-500 mt-0.5">Total: ${formatSOL(totalRewardLamports, 4)}</p>
+              <div class="p-3 rounded-xl bg-[#090b10] border border-gray-800">
+                <p class="text-[11px] text-gray-400">MEV Reward</p>
+                <p class="mono text-xs sm:text-sm font-bold text-purple-300 mt-1">${formatSOL(totalMev, 4)}</p>
+                <p class="text-[10px] text-gray-500 mt-0.5">${mevData.source}</p>
+              </div>
+
+              <div class="p-3 rounded-xl bg-[#090b10] border border-gray-800">
+                <p class="text-[11px] text-gray-400">Priority Fees</p>
+                <p class="mono text-xs sm:text-sm font-bold text-sky-400 mt-1">${formatSOL(totalPriority, 4)}</p>
+                <p class="text-[10px] text-gray-500 mt-0.5">Leader blocks</p>
+              </div>
+
+              <div class="p-3 rounded-xl bg-[#090b10] border border-gray-800">
+                <p class="text-[11px] text-gray-400">Total / Est. Daily</p>
+                <p class="mono text-xs sm:text-sm font-bold text-amber-400 mt-1">${formatSOL(totalCombined, 4)}</p>
+                <p class="text-[10px] text-gray-400 mt-0.5">~${formatSOL(perDay, 4)}/day</p>
               </div>
             </div>
 
-            <!-- Epoch & Daily Reward Breakdown -->
+            <!-- Epoch Table -->
             <div class="mt-6">
               <div class="flex flex-wrap items-center justify-between gap-2 mb-3">
-                <h3 class="text-sm font-semibold text-gray-300">Staking Rewards Breakdown (${dateWindowLabel})</h3>
-                <span class="text-[11px] text-gray-500">Solana distributes staking rewards at each epoch boundary</span>
+                <h3 class="text-sm font-semibold text-gray-300">Epoch-by-Epoch Reward Breakdown (${dateWindowLabel})</h3>
+                <span class="text-[11px] text-gray-500">All values in SOL • Export Excel for full precision</span>
               </div>
-              <div class="space-y-2.5">${rewardsHtml}</div>
+              ${rewardsTableHtml}
             </div>
 
             ${delegatorsSectionHtml}
           </div>
         `;
+
+        if (delegators) {
+          renderDelegatorsList(delegators);
+        }
       } catch (err) {
         showStatus(err.message, true);
       }
