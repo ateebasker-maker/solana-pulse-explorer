@@ -18,7 +18,7 @@ Exact block fees from Google BigQuery (optional; without it recent epochs are es
   BQ_MAX_GB=100             a query that would scan more than this is not run
   BQ_MONTHLY_GB=900         stop querying after this much in a calendar month
 """
-import gzip, json, os, re, sqlite3, threading, time, datetime, urllib.request, urllib.error
+import decimal, gzip, json, os, re, sqlite3, threading, time, datetime, urllib.request, urllib.error
 from concurrent.futures import ThreadPoolExecutor
 from http.server import ThreadingHTTPServer, BaseHTTPRequestHandler
 from urllib.parse import urlparse, parse_qs
@@ -53,6 +53,7 @@ db = sqlite3.connect(os.environ.get("DB", os.path.join(HERE, "sol.db")), check_s
 db_lock = threading.Lock()
 db.executescript("""
 PRAGMA journal_mode=WAL;
+PRAGMA busy_timeout=5000;
 CREATE TABLE IF NOT EXISTS cache(key TEXT PRIMARY KEY, value TEXT, expires REAL);
 CREATE TABLE IF NOT EXISTS rewards(account TEXT, epoch INT, amount INT, block INT, PRIMARY KEY(account,epoch));
 CREATE TABLE IF NOT EXISTS claims(vote TEXT, epoch INT, account TEXT, withdrawer TEXT, mev INT, prio INT, PRIMARY KEY(vote,epoch,account));
@@ -63,7 +64,7 @@ CREATE TABLE IF NOT EXISTS backfill(vote TEXT, epoch INT, PRIMARY KEY(vote,epoch
 CREATE TABLE IF NOT EXISTS budget(day TEXT PRIMARY KEY, used INT);
 CREATE TABLE IF NOT EXISTS blockfees(node TEXT, epoch INT, lamports INT, PRIMARY KEY(node,epoch));
 CREATE TABLE IF NOT EXISTS bqusage(month TEXT PRIMARY KEY, bytes INT);
-CREATE TABLE IF NOT EXISTS reports(query TEXT, span INT, start TEXT, finish TEXT, created REAL, body TEXT, PRIMARY KEY(query,span));
+CREATE TABLE IF NOT EXISTS saved(query TEXT, start TEXT, finish TEXT, span INT, created REAL, body TEXT, PRIMARY KEY(query,start,finish));
 """)
 
 def q(sql, args=()):
@@ -84,7 +85,7 @@ def cached(key, ttl, make):
         return json.loads(hit[0][0])
     value = make()
     if value is not None:
-        q("REPLACE INTO cache VALUES(?,?,?)", (key, json.dumps(value), None if ttl is None else time.time() + ttl))
+        q("REPLACE INTO cache(key,value,expires) VALUES(?,?,?)", (key, json.dumps(value), None if ttl is None else time.time() + ttl))
     return value
 
 # ---------------------------------------------------------------- upstream
@@ -178,8 +179,10 @@ def vote_accounts():
 
 def epoch_start(epoch):
     def load():
-        block = rpc("getBlocksWithLimit", [epoch * SPE_DEFAULT, 1])[0]
-        return rpc("getBlockTime", [block])
+        blocks = rpc("getBlocksWithLimit", [epoch * SPE_DEFAULT, 1])
+        if not blocks:
+            raise UserError(f"Epoch {epoch} has no blocks yet. Try an earlier end date.")
+        return rpc("getBlockTime", [blocks[0]])
     return cached(f"epochStart:{epoch}", None, load)
 
 def epochs_paid_between(start_ts, end_ts):
@@ -274,7 +277,7 @@ def claims_for(vote, epochs, progress):
             continue
         qmany("REPLACE INTO claims VALUES(?,?,?,?,?,?)", rows)
         final = rows or e < current - 3
-        q("REPLACE INTO cache VALUES(?,?,?)", (f"claims:{vote}:{e}", "1", None if final else time.time() + 1800))
+        q("REPLACE INTO cache(key,value,expires) VALUES(?,?,?)", (f"claims:{vote}:{e}", "1", None if final else time.time() + 1800))
     out = {}
     for e in epochs:
         for account, withdrawer, mev, prio in q("SELECT account,withdrawer,mev,prio FROM claims WHERE vote=? AND epoch=?", (vote, e)):
@@ -350,7 +353,7 @@ def bq_fetch(epochs, progress):
         if not missing:
             return None
         def retry_later(seconds):
-            qmany("REPLACE INTO cache VALUES(?,?,?)", [(f"bq:{e}", "0", time.time() + seconds) for e in missing])
+            qmany("REPLACE INTO cache(key,value,expires) VALUES(?,?,?)", [(f"bq:{e}", "0", time.time() + seconds) for e in missing])
         month = today()[:7]
         row = q("SELECT bytes FROM bqusage WHERE month=?", (month,))
         used = row[0][0] if row else 0
@@ -393,7 +396,7 @@ def bq_fetch(epochs, progress):
         complete = [e for e in missing if blocks.get(e, 0) >= 0.9 * SPE_DEFAULT]
         qmany("REPLACE INTO blockfees VALUES(?,?,?)", [(p, e, lamports) for p, e, lamports, _ in parsed if e in complete])
         retry_later(6 * 3600)
-        qmany("REPLACE INTO cache VALUES(?,?,?)", [(f"bq:{e}", "1", None) for e in complete])
+        qmany("REPLACE INTO cache(key,value,expires) VALUES(?,?,?)", [(f"bq:{e}", "1", None) for e in complete])
     return None
 
 def exact_block_fees(node, epochs):
@@ -407,6 +410,7 @@ def exact_block_fees(node, epochs):
 
 # ---------------------------------------------------------------- reports
 def epoch_rows(epochs):
+    list(pool.map(epoch_start, {t for e in epochs for t in (e, e + 1)}))   # fetch uncached times side by side
     return [{"epoch": e, "paid": epoch_start(e + 1), "days": (epoch_start(e + 1) - epoch_start(e)) / 86400} for e in epochs]
 
 def mev_pools(vote):
@@ -427,7 +431,7 @@ def split_epochs(vote, epochs):
 
 def mark_done(vote, epochs):
     final = epoch_info()["epoch"] - 3     # newer epochs can still change
-    qmany("REPLACE INTO cache VALUES(?,?,?)", [(f"done:{vote}:{e}", "1", None) for e in epochs if e < final])
+    qmany("REPLACE INTO cache(key,value,expires) VALUES(?,?,?)", [(f"done:{vote}:{e}", "1", None) for e in epochs if e < final])
     qmany("DELETE FROM backfill WHERE vote=? AND epoch=?", [(vote, e) for e in epochs])
 
 def validator_report(v, start_ts, end_ts, progress):
@@ -551,7 +555,8 @@ def stake_report(address, info, start_ts, end_ts, progress):
         mev, prio, _ = claims.get((address, e), (0, 0, None))
         unknown = e in no_claims or e in pending
         r.update(pending=e in pending, inflation=amount, mev=None if unknown else mev,
-                 priority=None if unknown else prio + block)
+                 # Jito's share is unknown without its records, but a native block share is still real
+                 priority=(block or None) if unknown else prio + block)
     return {"type": "stake", "partial": bool(pending or failed or no_claims), "asOfEpoch": epoch_info()["epoch"], "address": address, "stake": int(d["stake"]), "vote": vote,
             "withdrawer": info["meta"]["authorized"]["withdrawer"], "staker": info["meta"]["authorized"]["staker"],
             "validator": vote_accounts().get(vote), "epochs": rows,
@@ -581,11 +586,11 @@ def transaction_report(sig, progress):
         for sign, field in ((-1, "preTokenBalances"), (1, "postTokenBalances")):
             for b in meta.get(field) or []:
                 k = (b.get("owner") or keys[b["accountIndex"]], b["mint"])
-                tokens[k] = tokens.get(k, 0) + sign * float(b["uiTokenAmount"]["uiAmountString"])
+                tokens[k] = tokens.get(k, 0) + sign * decimal.Decimal(b["uiTokenAmount"]["uiAmountString"])
         return {"type": "transaction", "signature": sig, "slot": tx["slot"], "time": tx["blockTime"], "fee": meta["fee"],
                 "ok": meta["err"] is None, "error": meta["err"],
                 "balances": [{"account": k, "change": meta["postBalances"][i] - meta["preBalances"][i]} for i, k in enumerate(keys)],
-                "tokens": [{"owner": o, "mint": m, "change": c} for (o, m), c in tokens.items() if c],
+                "tokens": [{"owner": o, "mint": m, "change": format(c, "f")} for (o, m), c in tokens.items() if c],
                 "instructions": [{"program": i.get("program") or i.get("programId"),
                                   "detail": i.get("parsed") or {"accounts": i.get("accounts"), "data": i.get("data")}}
                                  for i in msg["instructions"]],
@@ -618,16 +623,20 @@ jobs, jobs_lock = {}, threading.Lock()
 job_pool = ThreadPoolExecutor(2)
 
 def saved_report(query, start, end, span):
-    """The saved result for this search, or the last one of the same length (older dates)."""
-    row = q("SELECT start,finish,created,body FROM reports WHERE query=? AND span=?", (query, span))
+    """The saved result for these dates, or else one of the same length starting within a week of them."""
+    row = q("""SELECT start,finish,created,body FROM saved WHERE query=? AND span=?
+               AND ABS(julianday(start)-julianday(?))<=7
+               ORDER BY (start=? AND finish=?) DESC, created DESC LIMIT 1""", (query, span, start, start, end))
     if not row:
         return None
     a, b, created, body = row[0]
-    return {"result": json.loads(body), "saved": created, "from": a, "to": b, "exact": (a, b) == (start, end)}
+    return {"result": json.loads(body), "saved": abs(created), "outdated": created < 0,
+            "from": a, "to": b, "exact": (a, b) == (start, end)}
 
 def save_report(query, start, end, span, result):
-    q("REPLACE INTO reports VALUES(?,?,?,?,?,?)", (query, span, start, end, time.time(), json.dumps(result)))
-    q("DELETE FROM reports WHERE rowid NOT IN (SELECT rowid FROM reports ORDER BY created DESC LIMIT 500)")
+    q("REPLACE INTO saved(query,start,finish,span,created,body) VALUES(?,?,?,?,?,?)",
+      (query, start, end, span, time.time(), json.dumps(result)))
+    q("DELETE FROM saved WHERE rowid NOT IN (SELECT rowid FROM saved ORDER BY ABS(created) DESC LIMIT 500)")
 
 lookups = {}
 
@@ -669,7 +678,7 @@ def search(query, start, end, visitor=""):
     key = (query, start, end)
     span = (b - a).days
     old = saved_report(query, start, end, span)
-    if old and old["exact"] and (READ_ONLY or time.time() - old["saved"] < FRESH_SECONDS):
+    if old and old["exact"] and (READ_ONLY or not old["outdated"] and time.time() - old["saved"] < FRESH_SECONDS):
         return {"status": "done", "result": old["result"], "saved": old["saved"]}
     stale = {k: old[k] for k in ("result", "saved", "from", "to")} if old else {}
     if READ_ONLY:
@@ -699,10 +708,10 @@ def search(query, start, end, visitor=""):
                 return {"status": "done", "notice": refused, **stale}
             raise UserError(refused)
     if job["status"] == "done":
-        return job
+        return job.copy()
     if job["status"] == "error" and old:
         return {"status": "done", "notice": job["message"], **stale}
-    return {**job, **stale}
+    return {**job.copy(), **stale}
 
 def backfill_some():
     """Fetch a few queued older epochs for one validator."""
@@ -717,6 +726,16 @@ def backfill_some():
     accounts = list(dict.fromkeys([r[0] for r in members] + [a for a, _ in claims]))[:MAX_ACCOUNTS]
     _, failed = rewards_for([vote] + accounts, epochs, quiet)
     mark_done(vote, [e for e in epochs if e not in failed and e not in no_claims])
+    outdate(vote)
+
+def outdate(vote):
+    """New epochs are saved, so the next search of this validator should rebuild, not reuse."""
+    names = {vote, (vote_accounts().get(vote) or {}).get("node", vote)}
+    for name in names:
+        q("UPDATE saved SET created=-ABS(created) WHERE query=?", (name,))
+    with jobs_lock:
+        for key in [k for k, j in jobs.items() if k[0] in names and j.get("finished")]:
+            del jobs[key]
 
 def spare_budget():
     return used_today() < DAILY_BUDGET * 0.6      # the rest is kept for visitors
@@ -734,6 +753,7 @@ def collector():
         if time.time() - last_hourly < 3600:
             continue
         last_hourly = time.time()
+        q("DELETE FROM cache WHERE expires IS NOT NULL AND expires<?", (time.time(),))
         for (vote,) in q("SELECT vote FROM watch ORDER BY seen DESC LIMIT 50"):
             if not spare_budget():
                 break
@@ -744,6 +764,7 @@ def collector():
                 seen = q("SELECT seen FROM watch WHERE vote=?", (vote,))[0][0]
                 validator_report(v, time.time() - 4 * 86400, time.time(), lambda m: None)
                 q("UPDATE watch SET seen=? WHERE vote=?", (seen, vote))   # collecting is not a visit
+                outdate(vote)
             except Exception as e:
                 print("collector:", vote, type(e).__name__, e, flush=True)
 
@@ -764,6 +785,8 @@ class Handler(BaseHTTPRequestHandler):
 
     def do_GET(self):
         url = urlparse(self.path)
+        if url.path == "/healthz":
+            return self.send(200, b'{"status":"ok"}')
         if url.path == "/":
             with open(os.path.join(HERE, "static", "index.html"), "rb") as f:
                 return self.send(200, f.read(), "text/html")
@@ -771,7 +794,10 @@ class Handler(BaseHTTPRequestHandler):
             return self.send(404, b'{"status":"error","message":"Not found"}')
         p = {k: v[0] for k, v in parse_qs(url.query).items()}
         forwarded = self.headers.get("X-Forwarded-For", "") if TRUST_PROXY else ""
-        visitor = forwarded.split(",")[0].strip() or self.client_address[0]
+        # Visitors can write their own first X-Forwarded-For entry. CF-Connecting-IP is set by the
+        # Cloudflare layer in front of Render; the last entry covers hosts with a single proxy.
+        real = self.headers.get("CF-Connecting-IP", "") if TRUST_PROXY else ""
+        visitor = real.strip() or forwarded.split(",")[-1].strip() or self.client_address[0]
         try:
             reply = search(p.get("q", "").strip(), p.get("from", ""), p.get("to", ""), visitor)
         except UserError as e:
