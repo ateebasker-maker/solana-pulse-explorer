@@ -14,6 +14,13 @@ docker build -t sol-pulse . && docker run -p 8000:8000 -v solpulse:/data sol-pul
 
 Settings are environment variables, listed at the top of `server.py`.
 
+## Exact block fees (Google BigQuery)
+1. In a Google Cloud project, enable the BigQuery API.
+2. Create a service account with only the **BigQuery Job User** role, and download a JSON key.
+3. Set `GOOGLE_CREDENTIALS_JSON` to the file's contents as a secret environment variable. Never commit the file.
+4. In Google Cloud, also set a budget alert and a BigQuery daily query quota: the app's own monthly count
+   resets if its database is lost.
+
 ## Know before going public
 - The default data source is the free official RPC. Solana says it is rate limited and not meant for production.
   Set `RPC_URL` (server side only, visitors never see it) if traffic grows.

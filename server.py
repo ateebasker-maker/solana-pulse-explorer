@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """SOL Pulse Explorer backend: collects Solana data, saves it in SQLite, serves the website.
-Standard library only.  Run: python3 server.py   then open http://localhost:8000
+Standard library only, except for the optional BigQuery block fees (pip install "google-auth[requests]").  Run: python3 server.py   then open http://localhost:8000
 Settings (environment variables, all optional):
   PORT=8000  HOST=127.0.0.1  DB=sol.db
   RPC_URL   server-side RPC (a paid one makes it much faster; visitors never see it)
@@ -13,6 +13,10 @@ Spending guards:
   LOOKUPS_PER_HOUR=20       new lookups allowed per visitor
   TRUST_PROXY=0             set to 1 behind a host's proxy (Render) to read the visitor address
   READ_ONLY=0               set to 1 to serve saved results only and never call the data source
+Exact block fees from Google BigQuery (optional; without it recent epochs are estimated from sampled blocks):
+  GOOGLE_CREDENTIALS_JSON   contents of a service account key file. Keep it secret.
+  BQ_MAX_GB=100             a query that would scan more than this is not run
+  BQ_MONTHLY_GB=900         stop querying after this much in a calendar month
 """
 import gzip, json, os, re, sqlite3, threading, time, datetime, urllib.request, urllib.error
 from concurrent.futures import ThreadPoolExecutor
@@ -36,6 +40,9 @@ LOOKUPS_PER_HOUR = int(os.environ.get("LOOKUPS_PER_HOUR", 20))
 TRUST_PROXY = os.environ.get("TRUST_PROXY") == "1"
 READ_ONLY = os.environ.get("READ_ONLY") == "1"
 FRESH_SECONDS = 600
+BQ_KEY = os.environ.get("GOOGLE_CREDENTIALS_JSON", "")
+BQ_MAX_GB = float(os.environ.get("BQ_MAX_GB", 100))
+BQ_MONTHLY_GB = float(os.environ.get("BQ_MONTHLY_GB", 900))
 BASE58 = re.compile(r"^[1-9A-HJ-NP-Za-km-z]{32,90}$")
 
 class UserError(Exception):
@@ -54,6 +61,8 @@ CREATE TABLE IF NOT EXISTS watch(vote TEXT PRIMARY KEY, seen REAL);
 CREATE TABLE IF NOT EXISTS members(vote TEXT, account TEXT, withdrawer TEXT, stake INT, first_epoch INT, last_epoch INT, PRIMARY KEY(vote,account));
 CREATE TABLE IF NOT EXISTS backfill(vote TEXT, epoch INT, PRIMARY KEY(vote,epoch));
 CREATE TABLE IF NOT EXISTS budget(day TEXT PRIMARY KEY, used INT);
+CREATE TABLE IF NOT EXISTS blockfees(node TEXT, epoch INT, lamports INT, PRIMARY KEY(node,epoch));
+CREATE TABLE IF NOT EXISTS bqusage(month TEXT PRIMARY KEY, bytes INT);
 CREATE TABLE IF NOT EXISTS reports(query TEXT, span INT, start TEXT, finish TEXT, created REAL, body TEXT, PRIMARY KEY(query,span));
 """)
 
@@ -297,6 +306,99 @@ def priority_fees(vote, node, epochs, progress):
             continue
     return out
 
+# ---------------------------------------------------------------- exact block fees (BigQuery)
+bq_lock = threading.Lock()
+bq_http = None
+
+def bq_request(method, path, body=None):
+    global bq_http
+    if bq_http is None:
+        from google.oauth2 import service_account
+        from google.auth.transport.requests import AuthorizedSession
+        info = json.loads(BQ_KEY)
+        creds = service_account.Credentials.from_service_account_info(info, scopes=["https://www.googleapis.com/auth/bigquery"])
+        bq_http = (AuthorizedSession(creds), f"https://bigquery.googleapis.com/bigquery/v2/projects/{info['project_id']}")
+    session, base = bq_http
+    reply = session.request(method, base + path, json=body, timeout=120)
+    if reply.status_code != 200:
+        raise RuntimeError(f"BigQuery HTTP {reply.status_code}: {reply.text[:300]}")
+    return reply.json()
+
+def bq_fee_sql(first, last, start_ts, end_ts):
+    # every validator at once: the scan costs the same, and later searches then cost nothing.
+    # DISTINCT because the public table can repeat rows. Only numbers we computed go into the text.
+    return f"""SELECT pubkey, DIV(block_slot, 432000) AS epoch, SUM(lamports) AS lamports, COUNT(*) AS blocks
+FROM (SELECT DISTINCT block_slot, pubkey, lamports
+      FROM `bigquery-public-data.crypto_solana_mainnet_us.Block Rewards`
+      WHERE block_timestamp >= TIMESTAMP_SECONDS({int(start_ts)}) AND block_timestamp < TIMESTAMP_SECONDS({int(end_ts)})
+        AND reward_type = 'Fee' AND DIV(block_slot, 432000) BETWEEN {int(first)} AND {int(last)})
+GROUP BY pubkey, epoch"""
+
+def bq_fetch(epochs, progress):
+    """Save the block fees of every validator for these epochs. Returns a note if it could not."""
+    current = epoch_info()["epoch"]
+    with bq_lock:
+        def known(e):
+            return q("SELECT 1 FROM cache WHERE key=? AND (expires IS NULL OR expires>?)", (f"bq:{e}", time.time()))
+        missing = [e for e in epochs if e < current and not known(e)]
+        if not missing:
+            return None
+        def retry_later(seconds):
+            qmany("REPLACE INTO cache VALUES(?,?,?)", [(f"bq:{e}", "0", time.time() + seconds) for e in missing])
+        month = today()[:7]
+        row = q("SELECT bytes FROM bqusage WHERE month=?", (month,))
+        used = row[0][0] if row else 0
+        first, last = min(missing), max(missing)
+        sql = bq_fee_sql(first, last, epoch_start(first) - 3600, epoch_start(last + 1) + 3600)
+        try:
+            progress("Block fees: checking the query size")
+            dry = bq_request("POST", "/queries", {"query": sql, "useLegacySql": False, "dryRun": True})
+            size = int(dry["totalBytesProcessed"])
+            if size > BQ_MAX_GB * 1e9 or used + size > BQ_MONTHLY_GB * 1e9:
+                retry_later(3600)
+                return (f"Exact block fees were not fetched: the query needs {size / 1e9:.0f} GB, over the configured limit. "
+                        "Try a shorter date range.")
+            # count it before running, so a failure can never lead to unrecorded repeat spending
+            q("INSERT INTO bqusage VALUES(?,?) ON CONFLICT(month) DO UPDATE SET bytes=bytes+excluded.bytes", (month, size))
+            progress(f"Block fees: BigQuery is scanning {size / 1e9:.1f} GB")
+            res = bq_request("POST", "/queries", {"query": sql, "useLegacySql": False, "timeoutMs": 60000,
+                                                  "maximumBytesBilled": str(int(BQ_MAX_GB * 1e9))})
+            job, rows = res["jobReference"], res.get("rows", [])
+            path = f"/queries/{job['jobId']}?location={job.get('location', 'US')}&timeoutMs=60000"
+            for _ in range(20):
+                if res.get("jobComplete"):
+                    break
+                res = bq_request("GET", path)
+                rows = res.get("rows", [])
+            if not res.get("jobComplete"):
+                raise RuntimeError("BigQuery job did not finish")
+            while res.get("pageToken"):
+                res = bq_request("GET", path + "&pageToken=" + res["pageToken"])
+                rows += res.get("rows", [])
+        except Exception as e:
+            print("bigquery:", type(e).__name__, e, flush=True)
+            retry_later(900)
+            return "Exact block fees are unavailable right now (BigQuery request failed; see the server log)."
+        parsed = [(r["f"][0]["v"], int(r["f"][1]["v"]), int(r["f"][2]["v"]), int(r["f"][3]["v"])) for r in rows]
+        blocks = {}
+        for _, e, _, n in parsed:
+            blocks[e] = blocks.get(e, 0) + n
+        # an epoch with far fewer blocks than normal is still loading or has holes: do not save it as exact
+        complete = [e for e in missing if blocks.get(e, 0) >= 0.9 * SPE_DEFAULT]
+        qmany("REPLACE INTO blockfees VALUES(?,?,?)", [(p, e, lamports) for p, e, lamports, _ in parsed if e in complete])
+        retry_later(6 * 3600)
+        qmany("REPLACE INTO cache VALUES(?,?,?)", [(f"bq:{e}", "1", None) for e in complete])
+    return None
+
+def exact_block_fees(node, epochs):
+    """{epoch: lamports} for epochs saved in full. A validator with no rows in one earned nothing."""
+    out = {}
+    for e in epochs:
+        if q("SELECT 1 FROM cache WHERE key=? AND value='1' AND expires IS NULL", (f"bq:{e}",)):
+            row = q("SELECT lamports FROM blockfees WHERE node=? AND epoch=?", (node, e))
+            out[e] = row[0][0] if row else 0
+    return out
+
 # ---------------------------------------------------------------- reports
 def epoch_rows(epochs):
     return [{"epoch": e, "paid": epoch_start(e + 1), "days": (epoch_start(e + 1) - epoch_start(e)) / 86400} for e in epochs]
@@ -353,7 +455,10 @@ def validator_report(v, start_ts, end_ts, progress):
     saved = {(a, e): x for (a, e), x in saved.items()
              if e in wanted and (a == vote or a in now or e <= last_seen.get(a, 0))}
     mark_done(vote, [e for e in wanted if e not in failed and e not in no_claims])
-    blocks = priority_fees(vote, v["node"], wanted, progress)
+    fee_note = bq_fetch(epochs, progress) if BQ_KEY else None
+    exact = exact_block_fees(v["node"], epochs) if BQ_KEY else {}
+    estimates = priority_fees(vote, v["node"], [e for e in wanted if e not in exact], progress)
+    blocks = {**estimates, **exact}
     pools = mev_pools(vote)
 
     rows = epoch_rows(epochs)
@@ -368,6 +473,7 @@ def validator_report(v, start_ts, end_ts, progress):
         r["mevPool"] = p["mev_rewards"] if ready else None
         r["commissionMev"] = round(p["mev_rewards"] * p["mev_commission_bps"] / 10000) if ready else None
         r["blockFees"] = blocks.get(e)
+        r["blockFeesExact"] = None if e not in blocks else e in exact
         missing = e in pending
         r["pending"] = missing
         r["delegatorInflation"] = None if missing or e in failed else sum(sum(saved.get((a, e), (0, 0))) for a in covered)
@@ -392,7 +498,11 @@ def validator_report(v, start_ts, end_ts, progress):
             d["inflation"] = (d["inflation"] or 0) + a["inflation"]
     total = lambda x: (x["inflation"] or 0) + x["mev"] + x["priority"]
     notes = ["Commission columns are what the validator keeps. Delegator columns are what stakers received.",
-             "Block fees are an estimate from sampled blocks, and only exist for epochs collected while the network still served their schedule."]
+             ("Block fees are what the validator's identity earned from its blocks (from BigQuery). Values marked ~ are estimates "
+              "from sampled blocks, used where BigQuery has no complete data yet.") if BQ_KEY else
+             "Block fees marked ~ are estimates from sampled blocks, and only exist for recent epochs."]
+    if fee_note:
+        notes.append(fee_note)
     if len(ordered) > len(covered):
         share = sum(accounts[a]["stake"] for a in covered) / (sum(a["stake"] for a in accounts.values()) or 1)
         notes.append(f"Inflation was fetched for the {len(covered)} largest of {len(ordered)} stake accounts ({share:.0%} of stake). "
@@ -404,7 +514,7 @@ def validator_report(v, start_ts, end_ts, progress):
     notes.append("Departed accounts are ones seen here before that no longer delegate. Accounts that left before this "
                  "service first saw them, and never had an MEV claim, cannot be listed.")
     partial = bool(pending or failed or no_claims or len(ordered) > len(covered))
-    return {"type": "validator", "partial": partial, "estimated": bool(blocks), "asOfEpoch": current, "validator": v, "epochs": rows, "notes": notes,
+    return {"type": "validator", "partial": partial, "estimated": bool(estimates), "asOfEpoch": current, "validator": v, "epochs": rows, "notes": notes,
             "delegators": sorted(delegators.values(), key=lambda x: (-total(x), -x["stake"])),
             "accounts": sorted(accounts.values(), key=lambda x: (-total(x), -x["stake"]))}
 
