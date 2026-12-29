@@ -197,8 +197,9 @@ def epochs_paid_between(start_ts, end_ts):
     a, b = first(lambda t: t >= start_ts), first(lambda t: t > end_ts)
     return list(range(b - 2, a - 2, -1))
 
-def delegated_accounts(offset, key):
-    """Stake accounts matching one pubkey at a byte offset (124 = voter, 44 = withdraw authority)."""
+def stake_accounts(offset, key):
+    """Stake accounts matching one pubkey at a byte offset (124 = voter, 44 = withdraw authority),
+    including deactivated ones, which still name the validator."""
     def load():
         rows = rpc("getProgramAccounts", [STAKE, {"encoding": "jsonParsed", "filters": [
             {"dataSize": 200}, {"memcmp": {"offset": offset, "bytes": key}}]}])
@@ -206,11 +207,16 @@ def delegated_accounts(offset, key):
         for a in rows:
             info = a["account"]["data"]["parsed"]["info"]
             d = (info.get("stake") or {}).get("delegation")
-            if d and (d["deactivationEpoch"] == U64_MAX or int(d["deactivationEpoch"]) >= current):
+            if d:
+                ends = None if d["deactivationEpoch"] == U64_MAX else int(d["deactivationEpoch"])
                 out.append({"account": a["pubkey"], "withdrawer": info["meta"]["authorized"]["withdrawer"],
-                            "voter": d["voter"], "stake": int(d["stake"])})
+                            "voter": d["voter"], "stake": int(d["stake"]), "ends": ends,
+                            "active": ends is None or ends >= current})
         return sorted(out, key=lambda x: -x["stake"])
-    return cached(f"stakes:{offset}:{key}", 900, load)
+    return cached(f"allstakes:{offset}:{key}", 900, load)
+
+def delegated_accounts(offset, key):
+    return [a for a in stake_accounts(offset, key) if a["active"]]
 
 def rewards_for(accounts, epochs, progress):
     """Fill the rewards table, asking only for what is not saved yet."""
@@ -430,7 +436,9 @@ def validator_report(v, start_ts, end_ts, progress):
     progress("Finding epochs")
     epochs = epochs_paid_between(start_ts, end_ts)
     progress("Listing stake accounts")
-    stakes = delegated_accounts(124, vote)
+    everything = stake_accounts(124, vote)
+    stakes = [s for s in everything if s["active"]]
+    inactive = {s["account"]: s for s in everything if not s["active"]}
     current = epoch_info()["epoch"]
     remember(vote, stakes, current)
     wanted, pending = split_epochs(vote, epochs)
@@ -445,12 +453,18 @@ def validator_report(v, start_ts, end_ts, progress):
     for a, e in claims:
         last_seen[a] = max(e, last_seen.get(a, 0))
     owner.update({a: s["withdrawer"] for a, s in now.items()})
+    for a, s in inactive.items():       # it earned rewards here up to the epoch it was deactivated
+        owner[a] = s["withdrawer"]
+        last_seen[a] = max(s["ends"], last_seen.get(a, 0))
     claimed = {}
     for (a, _), c in claims.items():
         claimed[a] = claimed.get(a, 0) + c[0]
     ordered = sorted(owner, key=lambda a: (-now.get(a, {}).get("stake", 0), -claimed.get(a, 0)))
-    covered = set(ordered[:MAX_ACCOUNTS])
-    saved, failed = rewards_for([vote] + ordered[:MAX_ACCOUNTS], wanted, progress)
+    # accounts that stopped before the date range are listed but cannot have earned anything in it
+    idle = {a for a in inactive if epochs and last_seen[a] < min(epochs) and a not in claimed}
+    fetch = [a for a in ordered if a not in idle][:MAX_ACCOUNTS]
+    covered = set(fetch)
+    saved, failed = rewards_for([vote] + fetch, wanted, progress)
     # an account that left keeps only the rewards up to the last epoch it was seen here
     saved = {(a, e): x for (a, e), x in saved.items()
              if e in wanted and (a == vote or a in now or e <= last_seen.get(a, 0))}
@@ -463,8 +477,8 @@ def validator_report(v, start_ts, end_ts, progress):
 
     rows = epoch_rows(epochs)
     accounts = {a: {"account": a, "withdrawer": owner[a], "stake": now.get(a, {}).get("stake", 0),
-                    "inflation": 0 if a in covered else None, "mev": 0, "priority": 0,
-                    "status": "active" if a in now else "departed"} for a in ordered}
+                    "inflation": 0 if a in covered or a in idle else None, "mev": 0, "priority": 0,
+                    "status": "active" if a in now else "deactivated" if a in inactive else "departed"} for a in ordered}
     for r in rows:
         e = r["epoch"]
         p = pools.get(e)
@@ -503,18 +517,22 @@ def validator_report(v, start_ts, end_ts, progress):
              "Block fees marked ~ are estimates from sampled blocks, and only exist for recent epochs."]
     if fee_note:
         notes.append(fee_note)
-    if len(ordered) > len(covered):
+    if len(ordered) - len(idle) > len(covered):
         share = sum(accounts[a]["stake"] for a in covered) / (sum(a["stake"] for a in accounts.values()) or 1)
-        notes.append(f"Inflation was fetched for the {len(covered)} largest of {len(ordered)} stake accounts ({share:.0%} of stake). "
+        notes.append(f"Inflation was fetched for the {len(covered)} largest of {len(ordered) - len(idle)} stake accounts ({share:.0%} of stake). "
                      "Delegator inflation totals are therefore partial; MEV covers every account.")
     if failed or no_claims:
         notes.append("Some epochs could not be fetched. Search again to fill the gaps.")
     if pending:
         notes.append(f"{len(pending)} older epoch(s) are not saved yet. They are queued and will fill in over time.")
+    counts = {"activeAccounts": len(now), "allAccounts": len(accounts),
+              "activeDelegators": len({s["withdrawer"] for s in stakes}), "allDelegators": len(delegators)}
+    notes.append("Active means still delegated today. The all counts also include deactivated and departed accounts, "
+                 "which some dashboards count as delegators; they hold no active stake.")
     notes.append("Departed accounts are ones seen here before that no longer delegate. Accounts that left before this "
                  "service first saw them, and never had an MEV claim, cannot be listed.")
-    partial = bool(pending or failed or no_claims or len(ordered) > len(covered))
-    return {"type": "validator", "partial": partial, "estimated": bool(estimates), "asOfEpoch": current, "validator": v, "epochs": rows, "notes": notes,
+    partial = bool(pending or failed or no_claims or len(ordered) - len(idle) > len(covered))
+    return {"type": "validator", "counts": counts, "partial": partial, "estimated": bool(estimates), "asOfEpoch": current, "validator": v, "epochs": rows, "notes": notes,
             "delegators": sorted(delegators.values(), key=lambda x: (-total(x), -x["stake"])),
             "accounts": sorted(accounts.values(), key=lambda x: (-total(x), -x["stake"]))}
 
