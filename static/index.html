@@ -182,11 +182,11 @@ const RENDER = {
       `<p class="text-xs text-gray-400 mt-1">Identity: ${link(v.node)}</p>` +
       cards([["Active stake (SOL)", sol(v.stake, 2)], ["Commission", v.commission + "%"], ["Delegators", d.delegators.length.toLocaleString()], ["Stake accounts", d.accounts.length.toLocaleString()],
         ["Delegator inflation (SOL)" + (d.partial ? ", partial" : ""), sol(sum(e, "delegatorInflation"))], ["Delegator MEV (SOL)", sol(sum(e, "delegatorMev"))],
-        ["Validator commission (SOL)", sol((sum(e, "commissionInflation") || 0) + (sum(e, "commissionMev") || 0))], ["Block fees, est. (SOL)", sol(sum(e, "blockFees"))]]) +
+        ["Validator commission (SOL)", sol((sum(e, "commissionInflation") || 0) + (sum(e, "commissionMev") || 0))], ["Block fees (SOL)" + (d.estimated ? ", partly estimated" : ""), sol(sum(e, "blockFees"))]]) +
       notes(d.notes) + exportButton() +
       heading("Rewards by epoch (SOL)") + table([["Epoch", r => "#" + r.epoch + (r.pending ? " (queued)" : "")], ["Paid (UTC)", r => utc(r.paid)],
         ["Delegator inflation", money("delegatorInflation")], ["Delegator MEV", money("delegatorMev")],
-        ["Commission inflation", money("commissionInflation")], ["Commission MEV", money("commissionMev")], ["Block fees (est.)", money("blockFees")]], e) +
+        ["Commission inflation", money("commissionInflation")], ["Commission MEV", money("commissionMev")], ["Block fees", r => (r.blockFeesExact === false ? "~" : "") + sol(r.blockFees)]], e) +
       heading("Delegators (SOL)") + table([["#", (r, i) => i + 1], ["Withdraw authority", r => link(r.withdrawer)], ["Accounts", r => r.accounts], ["Stake", r => sol(r.stake, 2)],
         ["Inflation", money("inflation")], ["MEV", money("mev")], ["Total", r => sol(total(r))]], d.delegators) +
       heading("Stake accounts (SOL)") + table([["Stake account", r => link(r.account)], ["Status", r => r.status || "—"], ["Stake", r => sol(r.stake, 2)],
