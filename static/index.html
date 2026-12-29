@@ -180,7 +180,7 @@ const RENDER = {
     const total = r => (r.inflation || 0) + r.mev + r.priority;
     show(panel(v.delinquent ? "Validator (delinquent)" : "Validator", v.vote,
       `<p class="text-xs text-gray-400 mt-1">Identity: ${link(v.node)}</p>` +
-      cards([["Active stake (SOL)", sol(v.stake, 2)], ["Commission", v.commission + "%"], ["Delegators", d.delegators.length.toLocaleString()], ["Stake accounts", d.accounts.length.toLocaleString()],
+      cards([["Active stake (SOL)", sol(v.stake, 2)], ["Commission", v.commission + "%"], ["Delegators, active / all", d.counts ? d.counts.activeDelegators.toLocaleString() + " / " + d.counts.allDelegators.toLocaleString() : d.delegators.length.toLocaleString()], ["Stake accounts, active / all", d.counts ? d.counts.activeAccounts.toLocaleString() + " / " + d.counts.allAccounts.toLocaleString() : d.accounts.length.toLocaleString()],
         ["Delegator inflation (SOL)" + (d.partial ? ", partial" : ""), sol(sum(e, "delegatorInflation"))], ["Delegator MEV (SOL)", sol(sum(e, "delegatorMev"))],
         ["Validator commission (SOL)", sol((sum(e, "commissionInflation") || 0) + (sum(e, "commissionMev") || 0))], ["Block fees (SOL)" + (d.estimated ? ", partly estimated" : ""), sol(sum(e, "blockFees"))]]) +
       notes(d.notes) + exportButton() +
