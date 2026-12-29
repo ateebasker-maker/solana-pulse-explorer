@@ -22,4 +22,7 @@ Settings are environment variables, listed at the top of `server.py`.
   Delegator and MEV listings still cover every account.
 - Block fees are estimated from sampled blocks, for recent epochs only. The service collects new epochs hourly
   for the 50 most recently searched validators, so history builds up while it runs.
-- There is no per-visitor rate limit. Add one at your reverse proxy.
+- Spending guards: `DAILY_BUDGET`, `MAX_NEW_EPOCHS`, `LOOKUPS_PER_HOUR` (see `server.py`). The per-visitor limit
+  relies on an address a determined visitor can fake, so the daily budget is the real cap. Also set a spend limit
+  with your RPC provider.
+- Keep the data on a persistent disk. On a host without one, `READ_ONLY=1` serves only what is already saved.

@@ -7,6 +7,12 @@ Settings (environment variables, all optional):
   RPS=4     requests per second sent to the RPC
   MAX_REWARD_ACCOUNTS=320   largest stake accounts to fetch inflation rewards for, per validator
   BLOCK_SAMPLES=8           blocks read per epoch to estimate the validator's priority fees
+Spending guards:
+  DAILY_BUDGET=20000        most data source requests per UTC day (a request is not always one credit)
+  MAX_NEW_EPOCHS=8          most not-yet-saved epochs one search fetches; older ones are filled in later
+  LOOKUPS_PER_HOUR=20       new lookups allowed per visitor
+  TRUST_PROXY=0             set to 1 behind a host's proxy (Render) to read the visitor address
+  READ_ONLY=0               set to 1 to serve saved results only and never call the data source
 """
 import gzip, json, os, re, sqlite3, threading, time, datetime, urllib.request, urllib.error
 from concurrent.futures import ThreadPoolExecutor
@@ -24,6 +30,12 @@ RPS = float(os.environ.get("RPS", 4))
 MAX_ACCOUNTS = int(os.environ.get("MAX_REWARD_ACCOUNTS", 320))
 SAMPLES = int(os.environ.get("BLOCK_SAMPLES", 8))
 MAX_DAYS = 370
+DAILY_BUDGET = int(os.environ.get("DAILY_BUDGET", 20000))
+MAX_NEW_EPOCHS = int(os.environ.get("MAX_NEW_EPOCHS", 8))
+LOOKUPS_PER_HOUR = int(os.environ.get("LOOKUPS_PER_HOUR", 20))
+TRUST_PROXY = os.environ.get("TRUST_PROXY") == "1"
+READ_ONLY = os.environ.get("READ_ONLY") == "1"
+FRESH_SECONDS = 600
 BASE58 = re.compile(r"^[1-9A-HJ-NP-Za-km-z]{32,90}$")
 
 class UserError(Exception):
@@ -39,6 +51,10 @@ CREATE TABLE IF NOT EXISTS rewards(account TEXT, epoch INT, amount INT, block IN
 CREATE TABLE IF NOT EXISTS claims(vote TEXT, epoch INT, account TEXT, withdrawer TEXT, mev INT, prio INT, PRIMARY KEY(vote,epoch,account));
 CREATE TABLE IF NOT EXISTS priority(vote TEXT, epoch INT, lamports INT, PRIMARY KEY(vote,epoch));
 CREATE TABLE IF NOT EXISTS watch(vote TEXT PRIMARY KEY, seen REAL);
+CREATE TABLE IF NOT EXISTS members(vote TEXT, account TEXT, withdrawer TEXT, stake INT, first_epoch INT, last_epoch INT, PRIMARY KEY(vote,account));
+CREATE TABLE IF NOT EXISTS backfill(vote TEXT, epoch INT, PRIMARY KEY(vote,epoch));
+CREATE TABLE IF NOT EXISTS budget(day TEXT PRIMARY KEY, used INT);
+CREATE TABLE IF NOT EXISTS reports(query TEXT, span INT, start TEXT, finish TEXT, created REAL, body TEXT, PRIMARY KEY(query,span));
 """)
 
 def q(sql, args=()):
@@ -72,6 +88,25 @@ def pace():
         next_slot[0] = at + 1 / RPS
     time.sleep(max(0, at - now))
 
+def today():
+    return datetime.datetime.now(datetime.timezone.utc).date().isoformat()
+
+def used_today():
+    row = q("SELECT used FROM budget WHERE day=?", (today(),))
+    return row[0][0] if row else 0
+
+def spend():
+    """Circuit breaker: every outgoing request is counted, and nothing goes out past the daily budget."""
+    if READ_ONLY:
+        raise UserError("This explorer is showing saved results only.")
+    with db_lock:
+        day = today()
+        db.execute("INSERT OR IGNORE INTO budget VALUES(?,0)", (day,))
+        ok = db.execute("UPDATE budget SET used=used+1 WHERE day=? AND used<?", (day, DAILY_BUDGET)).rowcount
+        db.commit()
+    if not ok:
+        raise UserError("Today's data budget is used up. Saved results still work; new lookups resume at 00:00 UTC.")
+
 def http_json(url, body=None, timeout=60):
     req = urllib.request.Request(url, data=json.dumps(body).encode() if body else None,
                                  headers={"Content-Type": "application/json", "User-Agent": "sol-pulse"})
@@ -85,6 +120,7 @@ class RpcError(Exception):
 
 def rpc(method, params=(), attempts=8):
     for n in range(attempts):
+        spend()
         pace()
         try:
             res = http_json(RPC_URL, {"jsonrpc": "2.0", "id": 1, "method": method, "params": list(params)}, 90)
@@ -107,6 +143,7 @@ def rpc(method, params=(), attempts=8):
 
 def kobe(path):
     for n in range(4):
+        spend()
         try:
             return http_json(KOBE + path)
         except (OSError, ValueError):
@@ -268,6 +305,23 @@ def mev_pools(vote):
     res = cached(f"pools:{vote}", 900, lambda: kobe(f"validators/{vote}"))
     return {r["epoch"]: r for r in res or []}
 
+def remember(vote, stakes, epoch):
+    """Snapshot who delegates now, so accounts that later leave stay listed."""
+    qmany("""INSERT INTO members VALUES(?,?,?,?,?,?) ON CONFLICT(vote,account) DO UPDATE SET
+             withdrawer=excluded.withdrawer, stake=excluded.stake, last_epoch=excluded.last_epoch""",
+          [(vote, s["account"], s["withdrawer"], s["stake"], epoch, epoch) for s in stakes])
+
+def split_epochs(vote, epochs):
+    """Saved epochs cost nothing. Of the others only the newest MAX_NEW_EPOCHS are fetched now."""
+    done = {int(r[0].rsplit(":", 1)[1]) for r in q("SELECT key FROM cache WHERE key LIKE ?", (f"done:{vote}:%",))}
+    new = [e for e in epochs if e not in done]
+    return [e for e in epochs if e in done or e in new[:MAX_NEW_EPOCHS]], new[MAX_NEW_EPOCHS:]
+
+def mark_done(vote, epochs):
+    final = epoch_info()["epoch"] - 3     # newer epochs can still change
+    qmany("REPLACE INTO cache VALUES(?,?,?)", [(f"done:{vote}:{e}", "1", None) for e in epochs if e < final])
+    qmany("DELETE FROM backfill WHERE vote=? AND epoch=?", [(vote, e) for e in epochs])
+
 def validator_report(v, start_ts, end_ts, progress):
     vote = v["vote"]
     q("REPLACE INTO watch VALUES(?,?)", (vote, time.time()))
@@ -275,23 +329,37 @@ def validator_report(v, start_ts, end_ts, progress):
     epochs = epochs_paid_between(start_ts, end_ts)
     progress("Listing stake accounts")
     stakes = delegated_accounts(124, vote)
-    claims, no_claims = claims_for(vote, epochs, progress)
+    current = epoch_info()["epoch"]
+    remember(vote, stakes, current)
+    wanted, pending = split_epochs(vote, epochs)
+    if pending:
+        qmany("INSERT OR IGNORE INTO backfill VALUES(?,?)", [(vote, e) for e in pending])
+    claims, no_claims = claims_for(vote, wanted, progress)
     now = {s["account"]: s for s in stakes}
     owner = {a: c[2] for (a, _), c in claims.items()}
+    last_seen = {}
+    for a, withdrawer, last in q("SELECT account,withdrawer,last_epoch FROM members WHERE vote=?", (vote,)):
+        owner[a], last_seen[a] = withdrawer, last
+    for a, e in claims:
+        last_seen[a] = max(e, last_seen.get(a, 0))
     owner.update({a: s["withdrawer"] for a, s in now.items()})
     claimed = {}
     for (a, _), c in claims.items():
         claimed[a] = claimed.get(a, 0) + c[0]
     ordered = sorted(owner, key=lambda a: (-now.get(a, {}).get("stake", 0), -claimed.get(a, 0)))
     covered = set(ordered[:MAX_ACCOUNTS])
-    saved, failed = rewards_for([vote] + ordered[:MAX_ACCOUNTS], epochs, progress)
-    blocks = priority_fees(vote, v["node"], epochs, progress)
+    saved, failed = rewards_for([vote] + ordered[:MAX_ACCOUNTS], wanted, progress)
+    # an account that left keeps only the rewards up to the last epoch it was seen here
+    saved = {(a, e): x for (a, e), x in saved.items()
+             if e in wanted and (a == vote or a in now or e <= last_seen.get(a, 0))}
+    mark_done(vote, [e for e in wanted if e not in failed and e not in no_claims])
+    blocks = priority_fees(vote, v["node"], wanted, progress)
     pools = mev_pools(vote)
-    current = epoch_info()["epoch"]
 
     rows = epoch_rows(epochs)
     accounts = {a: {"account": a, "withdrawer": owner[a], "stake": now.get(a, {}).get("stake", 0),
-                    "inflation": 0 if a in covered else None, "mev": 0, "priority": 0} for a in ordered}
+                    "inflation": 0 if a in covered else None, "mev": 0, "priority": 0,
+                    "status": "active" if a in now else "departed"} for a in ordered}
     for r in rows:
         e = r["epoch"]
         p = pools.get(e)
@@ -300,8 +368,10 @@ def validator_report(v, start_ts, end_ts, progress):
         r["mevPool"] = p["mev_rewards"] if ready else None
         r["commissionMev"] = round(p["mev_rewards"] * p["mev_commission_bps"] / 10000) if ready else None
         r["blockFees"] = blocks.get(e)
-        r["delegatorInflation"] = None if e in failed else sum(sum(saved.get((a, e), (0, 0))) for a in covered)
-        r["delegatorMev"] = None if e in no_claims else 0
+        missing = e in pending
+        r["pending"] = missing
+        r["delegatorInflation"] = None if missing or e in failed else sum(sum(saved.get((a, e), (0, 0))) for a in covered)
+        r["delegatorMev"] = None if missing or e in no_claims else 0
     for (a, e), (amount, block) in saved.items():
         if a != vote and a in accounts and e in epochs:
             accounts[a]["inflation"] += amount + block
@@ -329,7 +399,12 @@ def validator_report(v, start_ts, end_ts, progress):
                      "Delegator inflation totals are therefore partial; MEV covers every account.")
     if failed or no_claims:
         notes.append("Some epochs could not be fetched. Search again to fill the gaps.")
-    return {"type": "validator", "partial": len(ordered) > len(covered), "validator": v, "epochs": rows, "notes": notes,
+    if pending:
+        notes.append(f"{len(pending)} older epoch(s) are not saved yet. They are queued and will fill in over time.")
+    notes.append("Departed accounts are ones seen here before that no longer delegate. Accounts that left before this "
+                 "service first saw them, and never had an MEV claim, cannot be listed.")
+    partial = bool(pending or failed or no_claims or len(ordered) > len(covered))
+    return {"type": "validator", "partial": partial, "estimated": bool(blocks), "asOfEpoch": current, "validator": v, "epochs": rows, "notes": notes,
             "delegators": sorted(delegators.values(), key=lambda x: (-total(x), -x["stake"])),
             "accounts": sorted(accounts.values(), key=lambda x: (-total(x), -x["stake"]))}
 
@@ -338,19 +413,22 @@ def stake_report(address, info, start_ts, end_ts, progress):
     vote = d["voter"]
     progress("Finding epochs")
     epochs = epochs_paid_between(start_ts, end_ts)
-    claims, no_claims = claims_for(vote, epochs, progress)
-    saved, failed = rewards_for([address], epochs, progress)
+    wanted, pending = split_epochs(vote, epochs)
+    claims, no_claims = claims_for(vote, wanted, progress)
+    saved, failed = rewards_for([address], wanted, progress)
     rows = epoch_rows(epochs)
     for r in rows:
         e = r["epoch"]
         amount, block = saved.get((address, e), (None, 0))
         mev, prio, _ = claims.get((address, e), (0, 0, None))
-        r.update(inflation=amount, mev=None if e in no_claims else mev,
-                 priority=None if e in no_claims else prio + block)
-    return {"type": "stake", "address": address, "stake": int(d["stake"]), "vote": vote,
+        unknown = e in no_claims or e in pending
+        r.update(pending=e in pending, inflation=amount, mev=None if unknown else mev,
+                 priority=None if unknown else prio + block)
+    return {"type": "stake", "partial": bool(pending or failed or no_claims), "asOfEpoch": epoch_info()["epoch"], "address": address, "stake": int(d["stake"]), "vote": vote,
             "withdrawer": info["meta"]["authorized"]["withdrawer"], "staker": info["meta"]["authorized"]["staker"],
             "validator": vote_accounts().get(vote), "epochs": rows,
-            "notes": ["MEV is what Jito distributed to this stake account for this validator."]}
+            "notes": ["MEV is what Jito distributed to this stake account for this validator."] +
+                     ([f"{len(pending)} older epoch(s) are not fetched yet. Search the validator to queue them."] if pending else [])}
 
 def wallet_report(address, progress):
     progress("Reading wallet")
@@ -411,9 +489,36 @@ def build(query, start_ts, end_ts, progress):
 jobs, jobs_lock = {}, threading.Lock()
 job_pool = ThreadPoolExecutor(2)
 
-def run_job(job, args):
+def saved_report(query, start, end, span):
+    """The saved result for this search, or the last one of the same length (older dates)."""
+    row = q("SELECT start,finish,created,body FROM reports WHERE query=? AND span=?", (query, span))
+    if not row:
+        return None
+    a, b, created, body = row[0]
+    return {"result": json.loads(body), "saved": created, "from": a, "to": b, "exact": (a, b) == (start, end)}
+
+def save_report(query, start, end, span, result):
+    q("REPLACE INTO reports VALUES(?,?,?,?,?,?)", (query, span, start, end, time.time(), json.dumps(result)))
+    q("DELETE FROM reports WHERE rowid NOT IN (SELECT rowid FROM reports ORDER BY created DESC LIMIT 500)")
+
+lookups = {}
+
+def allow(visitor):
+    with jobs_lock:
+        recent = [t for t in lookups.get(visitor, []) if t > time.time() - 3600]
+        ok = len(recent) < LOOKUPS_PER_HOUR
+        if ok:
+            recent.append(time.time())
+        lookups[visitor] = recent
+        if len(lookups) > 10000:
+            lookups.clear()
+        return ok
+
+def run_job(job, args, key):
     try:
-        job.update(result=build(*args, lambda m: job.update(message=m)), status="done")
+        result = build(*args, lambda m: job.update(message=m))
+        save_report(*key, result)
+        job.update(result=result, status="done")
     except UserError as e:
         job.update(status="error", message=str(e))
     except RpcError as e:
@@ -423,7 +528,7 @@ def run_job(job, args):
         job.update(status="error", message="Something went wrong while collecting this data.")
     job["finished"] = time.time()
 
-def search(query, start, end):
+def search(query, start, end, visitor=""):
     if not BASE58.match(query):
         raise UserError("Enter a Solana address or transaction signature.")
     try:
@@ -434,23 +539,76 @@ def search(query, start, end):
     if not 0 <= (b - a).days <= MAX_DAYS:
         raise UserError(f"Pick a range of up to {MAX_DAYS} days.")
     key = (query, start, end)
+    span = (b - a).days
+    old = saved_report(query, start, end, span)
+    if old and old["exact"] and (READ_ONLY or time.time() - old["saved"] < FRESH_SECONDS):
+        return {"status": "done", "result": old["result"], "saved": old["saved"]}
+    stale = {k: old[k] for k in ("result", "saved", "from", "to")} if old else {}
+    if READ_ONLY:
+        if old:
+            return {"status": "done", **stale}
+        raise UserError("This explorer is showing saved results only, and this search has not been saved.")
     with jobs_lock:
         for k, j in list(jobs.items()):
             if j.get("finished") and time.time() - j["finished"] > (600 if j["status"] == "done" else 15):
                 del jobs[k]
-        job = jobs.get(key)
-        if not job:
-            if sum(1 for j in jobs.values() if not j.get("finished")) >= 20:
-                raise UserError("The explorer is busy. Please try again shortly.")
-            job = jobs[key] = {"status": "working", "message": "Queued"}
-            job_pool.submit(run_job, job, (query, a.timestamp(), b.timestamp() + 86399))
-    return job
+        job = jobs.get(key)             # identical searches share one job
+    if not job:
+        refused = None
+        if used_today() >= DAILY_BUDGET:
+            refused = "Today's data budget is used up. New lookups resume at 00:00 UTC."
+        elif not allow(visitor):
+            refused = "You have reached the hourly limit for new lookups. Please try again later."
+        with jobs_lock:
+            job = jobs.get(key)
+            if not job and not refused and sum(1 for j in jobs.values() if not j.get("finished")) >= 20:
+                refused = "The explorer is busy. Please try again shortly."
+            if not job and not refused:
+                job = jobs[key] = {"status": "working", "message": "Queued"}
+                job_pool.submit(run_job, job, (query, a.timestamp(), b.timestamp() + 86399), (query, start, end, span))
+        if refused:
+            if old:
+                return {"status": "done", "notice": refused, **stale}
+            raise UserError(refused)
+    if job["status"] == "done":
+        return job
+    if job["status"] == "error" and old:
+        return {"status": "done", "notice": job["message"], **stale}
+    return {**job, **stale}
+
+def backfill_some():
+    """Fetch a few queued older epochs for one validator."""
+    row = q("SELECT vote FROM backfill ORDER BY epoch DESC LIMIT 1")
+    if not row:
+        return
+    vote = row[0][0]
+    epochs = [r[0] for r in q("SELECT epoch FROM backfill WHERE vote=? ORDER BY epoch DESC LIMIT 2", (vote,))]
+    quiet = lambda m: None
+    claims, no_claims = claims_for(vote, epochs, quiet)
+    members = q("SELECT account FROM members WHERE vote=? ORDER BY stake DESC", (vote,))
+    accounts = list(dict.fromkeys([r[0] for r in members] + [a for a, _ in claims]))[:MAX_ACCOUNTS]
+    _, failed = rewards_for([vote] + accounts, epochs, quiet)
+    mark_done(vote, [e for e in epochs if e not in failed and e not in no_claims])
+
+def spare_budget():
+    return used_today() < DAILY_BUDGET * 0.6      # the rest is kept for visitors
 
 def collector():
-    """Hourly: save new epochs for every validator visitors have looked up (the newest 50)."""
+    """Every 5 minutes: work through queued epochs. Hourly: save new epochs for searched validators."""
+    last_hourly = time.time()
     while True:
-        time.sleep(3600)
+        time.sleep(300)
+        try:
+            if spare_budget():
+                backfill_some()
+        except Exception as e:
+            print("backfill:", type(e).__name__, e, flush=True)
+        if time.time() - last_hourly < 3600:
+            continue
+        last_hourly = time.time()
         for (vote,) in q("SELECT vote FROM watch ORDER BY seen DESC LIMIT 50"):
+            if not spare_budget():
+                break
             try:
                 v = vote_accounts().get(vote)
                 if not v:
@@ -484,17 +642,23 @@ class Handler(BaseHTTPRequestHandler):
         if url.path != "/api/search":
             return self.send(404, b'{"status":"error","message":"Not found"}')
         p = {k: v[0] for k, v in parse_qs(url.query).items()}
+        forwarded = self.headers.get("X-Forwarded-For", "") if TRUST_PROXY else ""
+        visitor = forwarded.split(",")[0].strip() or self.client_address[0]
         try:
-            reply = search(p.get("q", "").strip(), p.get("from", ""), p.get("to", ""))
+            reply = search(p.get("q", "").strip(), p.get("from", ""), p.get("to", ""), visitor)
         except UserError as e:
             reply = {"status": "error", "message": str(e)}
-        self.send(200, json.dumps({k: v for k, v in reply.items() if k != "finished"}).encode())
+        skip = {"finished"}
+        if p.get("have") and reply["status"] != "done":
+            skip.add("result")            # the page already shows the saved result
+        self.send(200, json.dumps({k: v for k, v in reply.items() if k not in skip}).encode())
 
     def log_message(self, *args):
         pass
 
 if __name__ == "__main__":
-    threading.Thread(target=collector, daemon=True).start()
+    if not READ_ONLY:
+        threading.Thread(target=collector, daemon=True).start()
     host, port = os.environ.get("HOST", "127.0.0.1"), int(os.environ.get("PORT", 8000))
     print(f"SOL Pulse Explorer on http://{host}:{port}", flush=True)
     ThreadingHTTPServer((host, port), Handler).serve_forever()
