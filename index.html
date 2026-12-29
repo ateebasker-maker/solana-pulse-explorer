@@ -1,0 +1,220 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>SOL Pulse Explorer</title>
+<style>*,:after,:before{--tw-border-spacing-x:0;--tw-border-spacing-y:0;--tw-translate-x:0;--tw-translate-y:0;--tw-rotate:0;--tw-skew-x:0;--tw-skew-y:0;--tw-scale-x:1;--tw-scale-y:1;--tw-pan-x: ;--tw-pan-y: ;--tw-pinch-zoom: ;--tw-scroll-snap-strictness:proximity;--tw-gradient-from-position: ;--tw-gradient-via-position: ;--tw-gradient-to-position: ;--tw-ordinal: ;--tw-slashed-zero: ;--tw-numeric-figure: ;--tw-numeric-spacing: ;--tw-numeric-fraction: ;--tw-ring-inset: ;--tw-ring-offset-width:0px;--tw-ring-offset-color:#fff;--tw-ring-color:rgba(59,130,246,.5);--tw-ring-offset-shadow:0 0 #0000;--tw-ring-shadow:0 0 #0000;--tw-shadow:0 0 #0000;--tw-shadow-colored:0 0 #0000;--tw-blur: ;--tw-brightness: ;--tw-contrast: ;--tw-grayscale: ;--tw-hue-rotate: ;--tw-invert: ;--tw-saturate: ;--tw-sepia: ;--tw-drop-shadow: ;--tw-backdrop-blur: ;--tw-backdrop-brightness: ;--tw-backdrop-contrast: ;--tw-backdrop-grayscale: ;--tw-backdrop-hue-rotate: ;--tw-backdrop-invert: ;--tw-backdrop-opacity: ;--tw-backdrop-saturate: ;--tw-backdrop-sepia: ;--tw-contain-size: ;--tw-contain-layout: ;--tw-contain-paint: ;--tw-contain-style: }::backdrop{--tw-border-spacing-x:0;--tw-border-spacing-y:0;--tw-translate-x:0;--tw-translate-y:0;--tw-rotate:0;--tw-skew-x:0;--tw-skew-y:0;--tw-scale-x:1;--tw-scale-y:1;--tw-pan-x: ;--tw-pan-y: ;--tw-pinch-zoom: ;--tw-scroll-snap-strictness:proximity;--tw-gradient-from-position: ;--tw-gradient-via-position: ;--tw-gradient-to-position: ;--tw-ordinal: ;--tw-slashed-zero: ;--tw-numeric-figure: ;--tw-numeric-spacing: ;--tw-numeric-fraction: ;--tw-ring-inset: ;--tw-ring-offset-width:0px;--tw-ring-offset-color:#fff;--tw-ring-color:rgba(59,130,246,.5);--tw-ring-offset-shadow:0 0 #0000;--tw-ring-shadow:0 0 #0000;--tw-shadow:0 0 #0000;--tw-shadow-colored:0 0 #0000;--tw-blur: ;--tw-brightness: ;--tw-contrast: ;--tw-grayscale: ;--tw-hue-rotate: ;--tw-invert: ;--tw-saturate: ;--tw-sepia: ;--tw-drop-shadow: ;--tw-backdrop-blur: ;--tw-backdrop-brightness: ;--tw-backdrop-contrast: ;--tw-backdrop-grayscale: ;--tw-backdrop-hue-rotate: ;--tw-backdrop-invert: ;--tw-backdrop-opacity: ;--tw-backdrop-saturate: ;--tw-backdrop-sepia: ;--tw-contain-size: ;--tw-contain-layout: ;--tw-contain-paint: ;--tw-contain-style: }/*! tailwindcss v3.4.19 | MIT License | https://tailwindcss.com*/*,:after,:before{box-sizing:border-box;border:0 solid #e5e7eb}:after,:before{--tw-content:""}:host,html{line-height:1.5;-webkit-text-size-adjust:100%;-moz-tab-size:4;-o-tab-size:4;tab-size:4;font-family:ui-sans-serif,system-ui,sans-serif,Apple Color Emoji,Segoe UI Emoji,Segoe UI Symbol,Noto Color Emoji;font-feature-settings:normal;font-variation-settings:normal;-webkit-tap-highlight-color:transparent}body{margin:0;line-height:inherit}hr{height:0;color:inherit;border-top-width:1px}abbr:where([title]){-webkit-text-decoration:underline dotted;text-decoration:underline dotted}h1,h2,h3,h4,h5,h6{font-size:inherit;font-weight:inherit}a{color:inherit;text-decoration:inherit}b,strong{font-weight:bolder}code,kbd,pre,samp{font-family:ui-monospace,SFMono-Regular,Menlo,Monaco,Consolas,Liberation Mono,Courier New,monospace;font-feature-settings:normal;font-variation-settings:normal;font-size:1em}small{font-size:80%}sub,sup{font-size:75%;line-height:0;position:relative;vertical-align:baseline}sub{bottom:-.25em}sup{top:-.5em}table{text-indent:0;border-color:inherit;border-collapse:collapse}button,input,optgroup,select,textarea{font-family:inherit;font-feature-settings:inherit;font-variation-settings:inherit;font-size:100%;font-weight:inherit;line-height:inherit;letter-spacing:inherit;color:inherit;margin:0;padding:0}button,select{text-transform:none}button,input:where([type=button]),input:where([type=reset]),input:where([type=submit]){-webkit-appearance:button;background-color:transparent;background-image:none}:-moz-focusring{outline:auto}:-moz-ui-invalid{box-shadow:none}progress{vertical-align:baseline}::-webkit-inner-spin-button,::-webkit-outer-spin-button{height:auto}[type=search]{-webkit-appearance:textfield;outline-offset:-2px}::-webkit-search-decoration{-webkit-appearance:none}::-webkit-file-upload-button{-webkit-appearance:button;font:inherit}summary{display:list-item}blockquote,dd,dl,figure,h1,h2,h3,h4,h5,h6,hr,p,pre{margin:0}fieldset{margin:0}fieldset,legend{padding:0}menu,ol,ul{list-style:none;margin:0;padding:0}dialog{padding:0}textarea{resize:vertical}input::-moz-placeholder,textarea::-moz-placeholder{opacity:1;color:#9ca3af}input::placeholder,textarea::placeholder{opacity:1;color:#9ca3af}[role=button],button{cursor:pointer}:disabled{cursor:default}audio,canvas,embed,iframe,img,object,svg,video{display:block;vertical-align:middle}img,video{max-width:100%;height:auto}[hidden]:where(:not([hidden=until-found])){display:none}.sticky{position:sticky}.top-0{top:0}.mx-auto{margin-left:auto;margin-right:auto}.my-4{margin-top:1rem;margin-bottom:1rem}.mb-1{margin-bottom:.25rem}.mb-2{margin-bottom:.5rem}.mb-2\.5{margin-bottom:.625rem}.mb-3{margin-bottom:.75rem}.mb-6{margin-bottom:1.5rem}.mb-8{margin-bottom:2rem}.mt-1{margin-top:.25rem}.mt-2{margin-top:.5rem}.mt-3{margin-top:.75rem}.mt-6{margin-top:1.5rem}.flex{display:flex}.table{display:table}.grid{display:grid}.hidden{display:none}.h-9{height:2.25rem}.max-h-96{max-height:24rem}.min-h-screen{min-height:100vh}.w-9{width:2.25rem}.w-full{width:100%}.max-w-6xl{max-width:72rem}.flex-1{flex:1 1 0%}.border-collapse{border-collapse:collapse}.cursor-pointer{cursor:pointer}.grid-cols-1{grid-template-columns:repeat(1,minmax(0,1fr))}.grid-cols-2{grid-template-columns:repeat(2,minmax(0,1fr))}.flex-col{flex-direction:column}.flex-wrap{flex-wrap:wrap}.items-center{align-items:center}.justify-center{justify-content:center}.justify-between{justify-content:space-between}.gap-1\.5{gap:.375rem}.gap-2{gap:.5rem}.gap-2\.5{gap:.625rem}.gap-3{gap:.75rem}.space-y-6>:not([hidden])~:not([hidden]){--tw-space-y-reverse:0;margin-top:calc(1.5rem*(1 - var(--tw-space-y-reverse)));margin-bottom:calc(1.5rem*var(--tw-space-y-reverse))}.overflow-auto{overflow:auto}.whitespace-nowrap{white-space:nowrap}.whitespace-pre-wrap{white-space:pre-wrap}.break-all{word-break:break-all}.rounded-2xl{border-radius:1rem}.rounded-lg{border-radius:.5rem}.rounded-md{border-radius:.375rem}.rounded-xl{border-radius:.75rem}.border{border-width:1px}.border-b{border-bottom-width:1px}.border-gray-700{--tw-border-opacity:1;border-color:rgb(55 65 81/var(--tw-border-opacity,1))}.border-gray-800{--tw-border-opacity:1;border-color:rgb(31 41 55/var(--tw-border-opacity,1))}.border-purple-500\/30{border-color:rgba(168,85,247,.3)}.border-red-500\/30{border-color:rgba(239,68,68,.3)}.bg-\[\#090b10\]{--tw-bg-opacity:1;background-color:rgb(9 11 16/var(--tw-bg-opacity,1))}.bg-\[\#0c101a\]{--tw-bg-opacity:1;background-color:rgb(12 16 26/var(--tw-bg-opacity,1))}.bg-\[\#10141f\]{--tw-bg-opacity:1;background-color:rgb(16 20 31/var(--tw-bg-opacity,1))}.bg-emerald-500{--tw-bg-opacity:1;background-color:rgb(16 185 129/var(--tw-bg-opacity,1))}.bg-gray-800{--tw-bg-opacity:1;background-color:rgb(31 41 55/var(--tw-bg-opacity,1))}.bg-purple-500\/10{background-color:rgba(168,85,247,.1)}.bg-purple-600{--tw-bg-opacity:1;background-color:rgb(147 51 234/var(--tw-bg-opacity,1))}.bg-red-500\/10{background-color:rgba(239,68,68,.1)}.p-2{padding:.5rem}.p-3{padding:.75rem}.p-3\.5{padding:.875rem}.p-4{padding:1rem}.p-5{padding:1.25rem}.px-2\.5{padding-left:.625rem;padding-right:.625rem}.px-3{padding-left:.75rem;padding-right:.75rem}.px-4{padding-left:1rem;padding-right:1rem}.px-6{padding-left:1.5rem;padding-right:1.5rem}.py-1{padding-top:.25rem;padding-bottom:.25rem}.py-1\.5{padding-top:.375rem;padding-bottom:.375rem}.py-2{padding-top:.5rem;padding-bottom:.5rem}.py-3{padding-top:.75rem;padding-bottom:.75rem}.py-4{padding-top:1rem;padding-bottom:1rem}.py-8{padding-top:2rem;padding-bottom:2rem}.text-left{text-align:left}.text-\[11px\]{font-size:11px}.text-lg{font-size:1.125rem;line-height:1.75rem}.text-sm{font-size:.875rem;line-height:1.25rem}.text-xs{font-size:.75rem;line-height:1rem}.font-bold{font-weight:700}.font-extrabold{font-weight:800}.font-semibold{font-weight:600}.uppercase{text-transform:uppercase}.tracking-wider{letter-spacing:.05em}.text-gray-300{--tw-text-opacity:1;color:rgb(209 213 219/var(--tw-text-opacity,1))}.text-gray-400{--tw-text-opacity:1;color:rgb(156 163 175/var(--tw-text-opacity,1))}.text-gray-950{--tw-text-opacity:1;color:rgb(3 7 18/var(--tw-text-opacity,1))}.text-purple-300{--tw-text-opacity:1;color:rgb(216 180 254/var(--tw-text-opacity,1))}.text-purple-400{--tw-text-opacity:1;color:rgb(192 132 252/var(--tw-text-opacity,1))}.text-red-400{--tw-text-opacity:1;color:rgb(248 113 113/var(--tw-text-opacity,1))}.text-rose-400{--tw-text-opacity:1;color:rgb(251 113 133/var(--tw-text-opacity,1))}.text-sky-400{--tw-text-opacity:1;color:rgb(56 189 248/var(--tw-text-opacity,1))}.text-white{--tw-text-opacity:1;color:rgb(255 255 255/var(--tw-text-opacity,1))}.underline{text-decoration-line:underline}.hover\:bg-gray-700:hover{--tw-bg-opacity:1;background-color:rgb(55 65 81/var(--tw-bg-opacity,1))}.hover\:underline:hover{text-decoration-line:underline}.hover\:opacity-90:hover{opacity:.9}.focus\:border-\[\#14F195\]:focus{--tw-border-opacity:1;border-color:rgb(20 241 149/var(--tw-border-opacity,1))}.focus\:outline-none:focus{outline:2px solid transparent;outline-offset:2px}@media (min-width:640px){.sm\:grid-cols-2{grid-template-columns:repeat(2,minmax(0,1fr))}.sm\:flex-row{flex-direction:row}}@media (min-width:1024px){.lg\:grid-cols-4{grid-template-columns:repeat(4,minmax(0,1fr))}}</style>
+<style>
+  body{background:#090b10;color:#e2e8f0;font-family:Inter,system-ui,sans-serif}
+  .card{background:#10141f;border:1px solid #1e2536}
+  .mono{font-family:'JetBrains Mono',ui-monospace,SFMono-Regular,monospace}
+  .sol-gradient{background:linear-gradient(135deg,#9945FF 0%,#14F195 100%)}
+</style>
+</head>
+<body class="min-h-screen flex flex-col">
+<header class="border-b border-gray-800 bg-[#0c101a]">
+  <div class="max-w-6xl mx-auto px-4 py-4 flex items-center gap-2.5">
+    <div class="w-9 h-9 rounded-lg sol-gradient flex items-center justify-center text-gray-950 font-extrabold">◎</div>
+    <div>
+      <h1 class="text-lg font-bold text-white">SOL Pulse Explorer</h1>
+      <p class="text-xs text-gray-400">Validator and delegator rewards, stake accounts, wallets and transactions</p>
+    </div>
+  </div>
+</header>
+<main class="flex-1 max-w-6xl w-full mx-auto px-4 py-8">
+  <div class="card rounded-2xl p-5 mb-8">
+    <div class="p-3.5 rounded-xl bg-[#090b10] border border-gray-800 mb-3">
+      <div class="flex flex-wrap items-center justify-between gap-2 mb-2.5">
+        <span class="text-[11px] uppercase tracking-wider text-gray-400 font-semibold">Reward payout date (UTC)</span>
+        <div class="flex flex-wrap gap-1.5" id="presets"></div>
+      </div>
+      <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+        <label class="text-[11px] text-gray-400">From<input id="from" type="date" class="mt-1 w-full bg-[#10141f] border border-gray-700 rounded-lg px-3 py-1.5 text-xs mono text-white"></label>
+        <label class="text-[11px] text-gray-400">To<input id="to" type="date" class="mt-1 w-full bg-[#10141f] border border-gray-700 rounded-lg px-3 py-1.5 text-xs mono text-white"></label>
+      </div>
+    </div>
+    <form id="form" class="flex flex-col sm:flex-row gap-3">
+      <input id="q" type="text" spellcheck="false" aria-label="Search" placeholder="Validator, stake account, wallet or transaction signature" class="flex-1 bg-[#090b10] border border-gray-700 focus:border-[#14F195] focus:outline-none rounded-xl px-4 py-3 text-sm mono text-white">
+      <button class="sol-gradient hover:opacity-90 text-gray-950 font-bold px-6 py-3 rounded-xl">Search</button>
+    </form>
+  </div>
+  <div id="status" role="status" class="hidden mb-6 p-4 rounded-xl text-sm border"></div>
+  <div id="out" class="space-y-6"></div>
+</main>
+<script>
+"use strict";
+const XLSX_URL = "https://cdn.sheetjs.com/xlsx-0.20.3/package/dist/xlsx.full.min.js";
+const $ = id => document.getElementById(id);
+const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+const short = s => s && s.length > 20 ? s.slice(0, 8) + "..." + s.slice(-8) : s;
+const utc = t => t ? new Date(t * 1000).toISOString().replace("T", " ").slice(0, 19) : "—";
+const sol = (l, d = 4) => l == null ? "—" : (l / 1e9).toLocaleString(undefined, { minimumFractionDigits: d, maximumFractionDigits: d });
+const num = l => l == null ? "" : Number((l / 1e9).toFixed(9));
+const sum = (rows, k) => rows.every(r => r[k] == null) ? null : rows.reduce((s, r) => s + (r[k] || 0), 0);
+const link = v => `<button data-q="${esc(v)}" class="mono text-xs text-sky-400 hover:underline text-left break-all">${esc(short(v))}</button>`;
+
+const PRESETS = { "Last 7D": 7, "Last 30D": 30, "Last 90D": 90, "YTD": "ytd" };
+function preset(name) {
+  for (const b of $("presets").children)
+    b.className = "px-2.5 py-1 rounded-md text-[11px] " + (b.textContent === name ? "bg-purple-600 text-white font-semibold" : "bg-gray-800 hover:bg-gray-700 text-gray-300");
+  if (!name) return;
+  const now = new Date(), p = PRESETS[name];
+  $("from").value = (p === "ytd" ? new Date(Date.UTC(now.getUTCFullYear(), 0, 1)) : new Date(now - p * 86400000)).toISOString().slice(0, 10);
+  $("to").value = now.toISOString().slice(0, 10);
+}
+for (const name of Object.keys(PRESETS)) {
+  const b = document.createElement("button");
+  b.type = "button"; b.textContent = name; b.onclick = () => preset(name);
+  $("presets").append(b);
+}
+preset("Last 30D");
+$("from").onchange = $("to").onchange = () => preset(null);
+
+function status(msg, error) {
+  const el = $("status");
+  el.textContent = msg;
+  el.className = "mb-6 p-4 rounded-xl text-sm border " + (error ? "bg-red-500/10 border-red-500/30 text-red-400" : "bg-purple-500/10 border-purple-500/30 text-purple-300");
+}
+
+let ticket = 0;
+async function search() {
+  const me = ++ticket, query = $("q").value.trim();
+  if (!query) return;
+  $("out").innerHTML = "";
+  const params = new URLSearchParams({ q: query, from: $("from").value, to: $("to").value });
+  history.replaceState(null, "", "?" + params);
+  status("Searching...");
+  try {
+    for (;;) {
+      const res = await (await fetch("/api/search?" + params)).json();
+      if (me !== ticket) return;
+      if (res.status === "error") return status(res.message, true);
+      if (res.status === "done") {
+        $("status").classList.add("hidden");
+        return RENDER[res.result.type](res.result);
+      }
+      status(res.message + "... The first lookup of a validator can take a few minutes; later ones are much faster.");
+      await new Promise(r => setTimeout(r, 1500));
+    }
+  } catch {
+    if (me === ticket) status("Could not reach the server.", true);
+  }
+}
+$("form").onsubmit = e => { e.preventDefault(); search(); };
+document.addEventListener("click", e => {
+  const el = e.target.closest("[data-q]");
+  if (el) { $("q").value = el.dataset.q; search(); }
+});
+
+/* ---------- building blocks ---------- */
+const card = (label, value) => `<div class="p-3 rounded-xl bg-[#090b10] border border-gray-800"><p class="text-[11px] text-gray-400">${label}</p><p class="mono text-sm font-bold text-white mt-1 break-all">${value}</p></div>`;
+const cards = list => `<div class="grid grid-cols-2 lg:grid-cols-4 gap-3 my-4">${list.map(c => card(...c)).join("")}</div>`;
+const panel = (title, id, inner) => `<div class="card rounded-2xl p-5"><p class="text-xs uppercase tracking-wider text-purple-400 font-semibold">${title}</p><p class="mono text-xs text-white break-all mt-1">${esc(id)}</p>${inner}</div>`;
+const heading = t => `<h3 class="text-sm font-semibold text-gray-300 mt-6 mb-2">${t}</h3>`;
+
+// columns: [label, cell(row, index) -> html]
+let tableId = 0;
+const pending = [];
+function table(columns, rows) {
+  if (!rows.length) return `<p class="text-sm text-gray-400">Nothing to show.</p>`;
+  const id = "t" + ++tableId;
+  pending.push(() => {
+    let shown = 0;
+    const more = $(id + "more");
+    const draw = () => {
+      $(id).insertAdjacentHTML("beforeend", rows.slice(shown, shown + 100).map((r, i) =>
+        `<tr class="border-b border-gray-800">${columns.map(c => `<td class="py-2 px-3 mono text-xs text-gray-300 whitespace-nowrap">${c[1](r, shown + i)}</td>`).join("")}</tr>`).join(""));
+      shown += 100;
+      more.classList.toggle("hidden", shown >= rows.length);
+    };
+    more.onclick = draw;
+    draw();
+  });
+  return `<div class="rounded-xl border border-gray-800 max-h-96 overflow-auto"><table class="w-full text-left border-collapse">
+    <thead class="sticky top-0 bg-[#090b10] text-[11px] uppercase tracking-wider text-gray-400"><tr>${columns.map(c => `<th class="py-2 px-3">${c[0]}</th>`).join("")}</tr></thead>
+    <tbody id="${id}"></tbody></table></div><button id="${id}more" class="hidden mt-2 text-xs text-purple-400 underline">Show 100 more</button>`;
+}
+function show(html) {
+  $("out").innerHTML = html;
+  pending.splice(0).forEach(f => f());
+}
+
+let xlsx;
+async function excel(name, sheets) {
+  xlsx ??= new Promise((ok, fail) => {
+    const s = document.createElement("script");
+    s.src = XLSX_URL; s.onload = ok; s.onerror = () => { xlsx = null; fail(); };
+    document.head.append(s);
+  });
+  try { await xlsx; } catch { return status("Could not load the Excel library.", true); }
+  const wb = XLSX.utils.book_new();
+  for (const [sheet, rows] of Object.entries(sheets)) XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet(rows), sheet);
+  XLSX.writeFile(wb, name + ".xlsx");
+}
+const exportButton = () => `<button id="export" class="px-3 py-1.5 rounded-xl bg-emerald-500 text-gray-950 font-semibold text-xs mt-3">⬇ Export Excel</button>`;
+const notes = list => list.map(n => `<p class="text-[11px] text-gray-400 mb-1">• ${esc(n)}</p>`).join("");
+const sheetRows = (rows, money) => rows.map(r => Object.fromEntries(Object.entries(r).map(([k, v]) =>
+  money.includes(k) ? [k + " (SOL)", num(v)] : k === "paid" ? ["paid (UTC)", utc(v)] : [k, v])));
+
+/* ---------- views ---------- */
+const RENDER = {
+  validator(d) {
+    const v = d.validator, e = d.epochs;
+    const epochMoney = ["commissionInflation", "commissionMev", "blockFees", "delegatorInflation", "delegatorMev", "mevPool"];
+    const money = k => r => sol(r[k]);
+    const total = r => (r.inflation || 0) + r.mev + r.priority;
+    show(panel(v.delinquent ? "Validator (delinquent)" : "Validator", v.vote,
+      `<p class="text-xs text-gray-400 mt-1">Identity: ${link(v.node)}</p>` +
+      cards([["Active stake (SOL)", sol(v.stake, 2)], ["Commission", v.commission + "%"], ["Delegators", d.delegators.length.toLocaleString()], ["Stake accounts", d.accounts.length.toLocaleString()],
+        ["Delegator inflation (SOL)" + (d.partial ? ", partial" : ""), sol(sum(e, "delegatorInflation"))], ["Delegator MEV (SOL)", sol(sum(e, "delegatorMev"))],
+        ["Validator commission (SOL)", sol((sum(e, "commissionInflation") || 0) + (sum(e, "commissionMev") || 0))], ["Block fees, est. (SOL)", sol(sum(e, "blockFees"))]]) +
+      notes(d.notes) + exportButton() +
+      heading("Rewards by epoch (SOL)") + table([["Epoch", r => "#" + r.epoch], ["Paid (UTC)", r => utc(r.paid)],
+        ["Delegator inflation", money("delegatorInflation")], ["Delegator MEV", money("delegatorMev")],
+        ["Commission inflation", money("commissionInflation")], ["Commission MEV", money("commissionMev")], ["Block fees (est.)", money("blockFees")]], e) +
+      heading("Delegators (SOL)") + table([["#", (r, i) => i + 1], ["Withdraw authority", r => link(r.withdrawer)], ["Accounts", r => r.accounts], ["Stake", r => sol(r.stake, 2)],
+        ["Inflation", money("inflation")], ["MEV", money("mev")], ["Total", r => sol(total(r))]], d.delegators) +
+      heading("Stake accounts (SOL)") + table([["Stake account", r => link(r.account)], ["Stake", r => sol(r.stake, 2)],
+        ["Inflation", money("inflation")], ["MEV", money("mev")], ["Total", r => sol(total(r))]], d.accounts)));
+    $("export").onclick = () => excel("validator_" + v.vote.slice(0, 8), {
+      Epochs: sheetRows(e, epochMoney), Delegators: sheetRows(d.delegators, ["stake", "inflation", "mev", "priority"]),
+      "Stake accounts": sheetRows(d.accounts, ["stake", "inflation", "mev", "priority"]), Notes: d.notes.map(Note => ({ Note }))
+    });
+  },
+  stake(d) {
+    const e = d.epochs, money = k => r => sol(r[k], 5);
+    show(panel("Stake account", d.address,
+      `<p class="text-xs text-gray-400 mt-1">Validator: ${link(d.vote)} · Withdrawer: ${link(d.withdrawer)}</p>` +
+      cards([["Delegated (SOL)", sol(d.stake, 2)], ["Inflation (SOL)", sol(sum(e, "inflation"))], ["MEV (SOL)", sol(sum(e, "mev"))], ["Priority fees shared (SOL)", sol(sum(e, "priority"))]]) +
+      notes(d.notes) + exportButton() +
+      heading("Rewards by epoch (SOL)") + table([["Epoch", r => "#" + r.epoch], ["Paid (UTC)", r => utc(r.paid)], ["Inflation", money("inflation")], ["MEV", money("mev")], ["Priority", money("priority")]], e)));
+    $("export").onclick = () => excel("stake_" + d.address.slice(0, 8), { Epochs: sheetRows(e, ["inflation", "mev", "priority"]) });
+  },
+  wallet(d) {
+    show(panel("Wallet", d.address,
+      cards([["Balance (SOL)", sol(d.balance, 6)], ["Stake accounts", d.stakes ? d.stakes.length : "Unavailable"]]) +
+      heading("Stake accounts") + table([["Stake account", r => link(r.account)], ["Validator", r => link(r.voter)], ["Stake (SOL)", r => sol(r.stake, 2)]], d.stakes || []) +
+      heading("Latest transactions") + table([["Signature", r => link(r.signature)], ["Time (UTC)", r => utc(r.time)], ["Status", r => r.ok ? "Success" : "Failed"]], d.signatures)));
+  },
+  transaction(d) {
+    const signed = c => (c > 0 ? "+" : "") + sol(c, 9);
+    show(panel("Transaction", d.signature,
+      cards([["Status", d.ok ? "Success" : "Failed"], ["Time (UTC)", utc(d.time)], ["Slot", d.slot.toLocaleString()], ["Fee (SOL)", sol(d.fee, 9)]]) +
+      (d.ok ? "" : `<p class="mono text-xs text-rose-400 break-all">${esc(JSON.stringify(d.error))}</p>`) +
+      heading("SOL balance changes") + table([["Account", r => link(r.account)], ["Change (SOL)", r => signed(r.change)]], d.balances) +
+      heading("Token balance changes") + table([["Owner", r => link(r.owner)], ["Token mint", r => link(r.mint)], ["Change", r => esc(r.change)]], d.tokens) +
+      heading("Instructions") + d.instructions.map(i => `<details class="mb-1 text-xs"><summary class="mono text-gray-300 cursor-pointer">${esc(i.program)}${i.detail.type ? " · " + esc(i.detail.type) : ""}</summary><pre class="mono text-gray-400 whitespace-pre-wrap break-all p-2">${esc(JSON.stringify(i.detail, null, 2))}</pre></details>`).join("") +
+      heading("Program logs") + `<pre class="mono text-xs text-gray-400 whitespace-pre-wrap break-all max-h-96 overflow-auto">${esc(d.logs.join("\n"))}</pre>`));
+  }
+};
+
+const start = new URLSearchParams(location.search);
+if (start.get("q")) {
+  $("q").value = start.get("q");
+  if (start.get("from") && start.get("to")) { $("from").value = start.get("from"); $("to").value = start.get("to"); preset(null); }
+  search();
+}
+</script>
+</body>
+</html>
